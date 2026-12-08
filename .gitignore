@@ -43,7 +43,5 @@ next-env.d.ts
 !.vscode/extensions.json
 
 
-code_walkthrough/
-
 docs/reference/sample_deployment_model.txt
 docs/reference/sample_risk_register.txt

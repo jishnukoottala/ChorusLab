@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -178,7 +179,10 @@ async def test_signed_in_people_see_only_their_own_runs(make_api: ApiFactory) ->
     api = await make_api(**PROXY)
     alice, bob = _as_user(api, "gh:1001"), _as_user(api, "gh:2002")
     run_id = (await alice.post("/api/runs", json=TOPIC)).json()["id"]
-    await api.wait_for(run_id, "completed")
+    deadline = asyncio.get_running_loop().time() + 10  # api.wait_for polls as the default token, which is not the owner
+    while (await alice.get(f"/api/runs/{run_id}")).json()["status"] != "completed":
+        assert asyncio.get_running_loop().time() < deadline, "run did not complete in 10 s"
+        await asyncio.sleep(0.02)
     assert (await alice.get(f"/api/runs/{run_id}")).status_code == 200
     assert (await bob.get(f"/api/runs/{run_id}")).status_code == 404
     assert (await bob.get("/api/runs")).json()["total"] == 0

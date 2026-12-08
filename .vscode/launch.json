@@ -1,0 +1,135 @@
+// Debug configurations for Cursor / VS Code. Open the REPOSITORY ROOT as the workspace, then Run and Debug (Cmd+Shift+D).
+// Ports: the API runs on 8001 and the web UI on 3000 (8000 is often held by a stale process). To change the API port,
+// edit it in the three "Backend" configurations AND in BACKEND_URL under the "Frontend" ones.
+// See README.md, section "Local debugging".
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Backend: API (real providers)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      // No --reload: the reloader starts a child process that the debugger cannot follow.
+      "args": ["research_team.api.app:create_app", "--factory", "--host", "127.0.0.1", "--port", "8001"],
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "preLaunchTask": "Backend: migrate database",
+      "console": "integratedTerminal",
+      // Set to false to step into LangGraph, httpx, SQLAlchemy and the rest of the libraries.
+      "justMyCode": true
+      // Settings come from the repo-root .env, which the app reads by itself.
+    },
+    {
+      "name": "Backend: API offline (fake model, no keys, no cost)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "tests.e2e_server",
+      "args": ["--port", "8001"],
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "console": "integratedTerminal",
+      "justMyCode": true
+      // Sign in to the UI with the token: e2e-token
+    },
+    {
+      "name": "Backend: one offline run (step through the graph)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "tests.offline_run",
+      "args": ["${input:topic}", "--mode", "${input:mode}"],
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Backend: pytest (current file)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["${file}", "-x", "-s"],
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "console": "integratedTerminal",
+      "justMyCode": true,
+      "purpose": ["debug-test"]
+    },
+    {
+      "name": "Python: current script (backend environment)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${file}",
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Frontend: server side (Next.js)",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "BACKEND_URL=http://127.0.0.1:8001 npm run dev -- --inspect",
+      "cwd": "${workspaceFolder}/frontend"
+    },
+    {
+      "name": "Frontend: browser side (Chrome, attach to a running UI)",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://localhost:3000",
+      "webRoot": "${workspaceFolder}/frontend"
+    },
+    {
+      "name": "Frontend: full stack (Next.js server + Chrome)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/frontend/node_modules/next/dist/bin/next",
+      "args": ["dev", "--port", "3000"],
+      "runtimeArgs": ["--inspect"],
+      "cwd": "${workspaceFolder}/frontend",
+      "env": { "BACKEND_URL": "http://127.0.0.1:8001" },
+      "skipFiles": ["<node_internals>/**"],
+      "serverReadyAction": {
+        "action": "debugWithChrome",
+        "killOnServerStop": true,
+        "pattern": "- Local:.+(https?://.+)",
+        "uriFormat": "%s",
+        "webRoot": "${workspaceFolder}/frontend"
+      }
+    },
+    {
+      "name": "Browser tests: Playwright with the Inspector",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "PLAYWRIGHT_CHANNEL=chrome npx playwright test --debug",
+      "cwd": "${workspaceFolder}/frontend"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Full stack: real providers (API + UI)",
+      "configurations": ["Backend: API (real providers)", "Frontend: full stack (Next.js server + Chrome)"],
+      "stopAll": true
+    },
+    {
+      "name": "Full stack: offline, no keys, no cost (API + UI)",
+      "configurations": ["Backend: API offline (fake model, no keys, no cost)", "Frontend: full stack (Next.js server + Chrome)"],
+      "stopAll": true
+    }
+  ],
+  "inputs": [
+    {
+      "id": "topic",
+      "type": "promptString",
+      "description": "Research topic (the offline model gives canned answers whatever you type)",
+      "default": "How do vector databases work?"
+    },
+    {
+      "id": "mode",
+      "type": "pickString",
+      "description": "Which architecture to run",
+      "options": ["multi", "single"],
+      "default": "multi"
+    }
+  ]
+}

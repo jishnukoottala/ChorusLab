@@ -1,0 +1,52 @@
+# Usage per run, snapshotted from a recorded evaluation by `scripts/cost_model.py extract`. Do not hand-edit.
+source:
+  database: eval/results/full-1/eval.db
+  extracted: '2026-11-20'
+modes:
+  multi:
+    runs: 12
+    recorded_mean_usd: 0.1511
+    recorded_p95_usd: 0.2262
+    searches_per_run: 8.08
+    stages:
+    - purpose: critic.verify
+      model: gpt-4.1
+      calls_per_run: 1.58
+      tokens_in_per_call: 5303
+      tokens_out_per_call: 714
+    - purpose: planner.plan
+      model: gpt-4.1
+      calls_per_run: 1.0
+      tokens_in_per_call: 347
+      tokens_out_per_call: 293
+    - purpose: researcher.extract
+      model: gpt-4.1-mini
+      calls_per_run: 5.25
+      tokens_in_per_call: 6314
+      tokens_out_per_call: 779
+    - purpose: writer.draft
+      model: gpt-4.1
+      calls_per_run: 1.0
+      tokens_in_per_call: 2934
+      tokens_out_per_call: 1755
+    - purpose: writer.revise
+      model: gpt-4.1
+      calls_per_run: 0.67
+      tokens_in_per_call: 5856
+      tokens_out_per_call: 1888
+  single:
+    runs: 12
+    recorded_mean_usd: 0.0635
+    recorded_p95_usd: 0.0931
+    searches_per_run: 2.25
+    stages:
+    - purpose: single_agent.step
+      model: gpt-4.1
+      calls_per_run: 3.08
+      tokens_in_per_call: 389
+      tokens_out_per_call: 61
+    - purpose: writer.draft
+      model: gpt-4.1
+      calls_per_run: 1.0
+      tokens_in_per_call: 13144
+      tokens_out_per_call: 1914

@@ -1,0 +1,107 @@
+# Architecture decision matrix: the single source of truth for ADR-001 and ADR-003.
+# Regenerate the tables with:  uv run --project backend python scripts/decision_matrix.py
+#
+# How scoring works (implemented in scripts/decision_matrix.py):
+#   1. The workload profile scores the *problem* on 1-5 scales.
+#   2. Each criterion's weight is taken from one workload driver
+#      (inverted with 6 - x when a LOW driver value means the criterion matters MORE).
+#   3. Each candidate scores 1-5 per criterion; weighted mean = sum(w*s) / sum(w).
+#   4. Hard constraints gate candidates BEFORE ranking: a gated candidate cannot win,
+#      however good its weighted score is.
+
+workload_profile:
+  scores:
+    task_complexity: 5     # multi-hop: decompose -> search -> read -> synthesise -> verify
+    latency_tolerance: 4   # async report; user watches a live trace, minutes are acceptable
+    cost_sensitivity: 3    # moderate: hard per-run cap, but quality beats the cheapest answer
+    risk_tolerance: 2      # low: an uncited or wrong claim is the core failure mode
+    update_frequency: 4    # prompts / models / providers change often during iteration
+    parallelism: 4         # sub-questions are independent -> fan-out is natural
+    auditability: 5        # every step, tool call, token and dollar must be traceable
+  constraints:
+    latency_p95_sec: 240             # end-to-end report generation, P95
+    cost_ceiling_per_run_usd: 0.50   # hard budget per run (enforced at runtime too)
+    daily_volume: 50                 # runs/day: small research team / portfolio usage
+    monthly_budget_usd: 300          # cost-model ceiling (see docs/COST_MODEL.md)
+    citation_accuracy_min: 0.85      # share of claims supported by their cited source
+    max_failure_rate: 0.05           # runs that crash or end without a report
+
+matrices:
+  - id: agent_pattern
+    title: "ADR-001: Agent architecture pattern"
+    criteria:
+      answer_quality:        {driver: task_complexity, invert: false, why: "Complex multi-hop synthesis"}
+      grounding:             {driver: risk_tolerance,  invert: true,  why: "Low risk tolerance -> claims must be verified"}
+      control_predictability: {driver: risk_tolerance, invert: true,  why: "Bounded, deterministic control flow; no runaway loops"}
+      auditability:          {driver: auditability,    invert: false, why: "Per-step trace, tokens and cost"}
+      parallelism_fit:       {driver: parallelism,     invert: false, why: "Independent sub-questions"}
+      maintainability:       {driver: update_frequency, invert: false, why: "Swap prompts/models per role without touching others"}
+      cost_efficiency:       {driver: cost_sensitivity, invert: false, why: "Hard cost cap per run"}
+      latency:               {driver: latency_tolerance, invert: true, why: "High tolerance -> low weight"}
+    candidates:
+      single_agent_react:
+        label: "Single ReAct agent + search tool"
+        scores: {answer_quality: 3, grounding: 2, control_predictability: 2, auditability: 3,
+                 parallelism_fit: 1, maintainability: 3, cost_efficiency: 4, latency: 4}
+        estimates: {cost_per_run_usd: 0.06, latency_p95_sec: 120}
+        notes: "Kept as the evaluation baseline (build-plan step 1)."
+      sequential_pipeline:
+        label: "Sequential pipeline (plan -> research -> write), no critic"
+        scores: {answer_quality: 3, grounding: 2, control_predictability: 5, auditability: 4,
+                 parallelism_fit: 1, maintainability: 4, cost_efficiency: 4, latency: 2}
+        estimates: {cost_per_run_usd: 0.09, latency_p95_sec: 300}
+        notes: "Sub-questions researched one by one: too slow at P95."
+      parallel_graph_with_critic:
+        label: "Planner -> parallel Researchers -> Writer -> bounded Critic loop (graph)"
+        scores: {answer_quality: 5, grounding: 5, control_predictability: 4, auditability: 5,
+                 parallelism_fit: 5, maintainability: 4, cost_efficiency: 3, latency: 3}
+        estimates: {cost_per_run_usd: 0.20, latency_p95_sec: 180}
+        notes: "Code-owned routing; Critic capped at N rounds."
+      llm_supervisor:
+        label: "LLM supervisor dynamically routes to worker agents"
+        scores: {answer_quality: 4, grounding: 3, control_predictability: 2, auditability: 3,
+                 parallelism_fit: 3, maintainability: 3, cost_efficiency: 2, latency: 3}
+        estimates: {cost_per_run_usd: 0.40, latency_p95_sec: 260}
+        notes: "Extra routing LLM call each hop; routing decided by prompt and open to injection."
+      group_chat:
+        label: "Free-form multi-agent group chat (AutoGen/CrewAI style)"
+        scores: {answer_quality: 4, grounding: 3, control_predictability: 1, auditability: 2,
+                 parallelism_fit: 2, maintainability: 2, cost_efficiency: 1, latency: 2}
+        estimates: {cost_per_run_usd: 0.70, latency_p95_sec: 400}
+        notes: "Unbounded turn-taking; worst cost and latency predictability."
+
+  - id: orchestration_framework
+    title: "ADR-003: Orchestration framework"
+    criteria:
+      parallel_fan_out:      {driver: parallelism,      invert: false, why: "Map sub-questions onto parallel researchers"}
+      checkpoint_resume:     {driver: risk_tolerance,   invert: true,  why: "Resume interrupted runs without re-spending"}
+      human_in_the_loop:     {driver: risk_tolerance,   invert: true,  why: "Plan approval before spending budget"}
+      explicit_control_flow: {driver: auditability,     invert: false, why: "Routing is inspectable code, not prompts"}
+      provider_neutrality:   {driver: update_frequency, invert: false, why: "Must work behind our own LLM gateway"}
+      scale_path:            {driver: task_complexity,  invert: false, why: "Growth to more agents and distributed workers"}
+      implementation_effort: {driver: cost_sensitivity, invert: false, why: "Engineering cost to build and maintain"}
+    candidates:
+      langgraph:
+        label: "LangGraph"
+        scores: {parallel_fan_out: 5, checkpoint_resume: 5, human_in_the_loop: 5, explicit_control_flow: 4,
+                 provider_neutrality: 4, scale_path: 5, implementation_effort: 3}
+        estimates: {cost_per_run_usd: 0.20, latency_p95_sec: 180}
+        notes: "Send API, checkpointers (SQLite/Postgres), interrupt(). Costs: learning curve, reducer semantics, pulls in langchain-core."
+      custom_state_machine:
+        label: "Hand-rolled asyncio state machine"
+        scores: {parallel_fan_out: 4, checkpoint_resume: 2, human_in_the_loop: 2, explicit_control_flow: 5,
+                 provider_neutrality: 5, scale_path: 2, implementation_effort: 2}
+        estimates: {cost_per_run_usd: 0.20, latency_p95_sec: 180}
+        notes: "Full control, but checkpointing and HITL must be rebuilt from scratch."
+      crewai:
+        label: "CrewAI"
+        scores: {parallel_fan_out: 3, checkpoint_resume: 2, human_in_the_loop: 3, explicit_control_flow: 2,
+                 provider_neutrality: 3, scale_path: 3, implementation_effort: 4}
+        estimates: {cost_per_run_usd: 0.30, latency_p95_sec: 220}
+        notes: "Role/crew abstraction hides control flow; harder to bound loops."
+      openai_agents_sdk:
+        label: "OpenAI Agents SDK"
+        scores: {parallel_fan_out: 3, checkpoint_resume: 2, human_in_the_loop: 3, explicit_control_flow: 3,
+                 provider_neutrality: 2, scale_path: 3, implementation_effort: 4}
+        estimates: {cost_per_run_usd: 0.20, latency_p95_sec: 180}
+        notes: "Handoff model is LLM-driven; leans toward OpenAI as the provider."

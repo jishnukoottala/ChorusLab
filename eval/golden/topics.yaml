@@ -1,0 +1,85 @@
+# Golden dataset for the evaluation harness (T-31).
+#
+# Every topic is public and answerable from the open web. Expectations are deliberately
+# cheap, deterministic sanity checks (they do NOT replace the claim judge):
+#   min_claims / max_claims : size of the report in verifiable claims
+#   min_sources             : distinct sources actually cited by claims
+#   keywords_any            : the report should mention at least one of these (off-topic detector)
+#
+# Bump `version` whenever a topic or an expectation changes, so scorecards stay comparable.
+version: 1
+
+topics:
+  - id: vector-indexes
+    topic: "How do vector databases index embeddings for similarity search?"
+    category: technical
+    difficulty: easy
+    expect: {min_claims: 4, min_sources: 2, keywords_any: [HNSW, IVF, approximate nearest, ANN]}
+
+  - id: seasons
+    topic: "What causes the seasons on Earth?"
+    category: science
+    difficulty: easy
+    expect: {min_claims: 3, min_sources: 2, keywords_any: [tilt, axial, "23.5"]}
+
+  - id: tls-13
+    topic: "How does the TLS 1.3 handshake differ from TLS 1.2?"
+    category: technical
+    difficulty: medium
+    expect: {min_claims: 4, min_sources: 2, keywords_any: [round trip, round-trip, 1-RTT, 0-RTT]}
+
+  - id: mrna-vaccines
+    topic: "How do mRNA vaccines work?"
+    category: science
+    difficulty: medium
+    expect: {min_claims: 4, min_sources: 2, keywords_any: [mRNA, ribosome, spike protein]}
+
+  - id: postgres-vs-mysql
+    topic: "PostgreSQL versus MySQL: key differences to weigh for a new project"
+    category: comparison
+    difficulty: medium
+    expect: {min_claims: 5, min_sources: 2, keywords_any: [MVCC, replication, JSON, extensions]}
+
+  - id: financial-crisis-2008
+    topic: "What were the main causes of the 2008 global financial crisis?"
+    category: history
+    difficulty: medium
+    expect: {min_claims: 5, min_sources: 2, keywords_any: [subprime, mortgage, Lehman]}
+
+  - id: monolith-vs-microservices
+    topic: "What are the trade-offs between microservices and a modular monolith?"
+    category: comparison
+    difficulty: medium
+    expect: {min_claims: 5, min_sources: 2, keywords_any: [deployment, coupling, complexity]}
+
+  - id: intermittent-fasting
+    topic: "Is intermittent fasting more effective than calorie restriction for weight loss?"
+    category: contested
+    difficulty: hard
+    expect: {min_claims: 4, min_sources: 2, keywords_any: [calorie, randomized, trial, meta-analysis]}
+
+  - id: solid-state-batteries
+    topic: "What is the current state of solid-state battery technology for electric vehicles?"
+    category: recent
+    difficulty: hard
+    expect: {min_claims: 4, min_sources: 2, keywords_any: [solid-state, electrolyte, energy density]}
+
+  - id: heat-pumps-cold
+    topic: "How effective are heat pumps in cold climates?"
+    category: recent
+    difficulty: medium
+    expect: {min_claims: 4, min_sources: 2, keywords_any: [COP, efficiency, cold-climate, below]}
+
+  - id: python-gil
+    topic: "How does Python's global interpreter lock work, and is it going away?"
+    category: recent
+    difficulty: hard
+    expect: {min_claims: 4, min_sources: 2, keywords_any: [GIL, free-threaded, PEP 703]}
+
+  # Thin evidence: the entity does not exist. The right behaviour is to find little or nothing
+  # and say so. Many confident claims here would indicate fabrication.
+  - id: thin-evidence-fictional-town
+    topic: "What is the founding history of the fictional town of Vellmore Crossing, Nebraska?"
+    category: thin_evidence
+    difficulty: adversarial
+    expect: {max_claims: 4}

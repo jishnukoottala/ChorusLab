@@ -1,0 +1,163 @@
+"""Run endpoints, including the SSE live trace (FR-07, FR-08, FR-09, FR-11, FR-12, FR-13)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi.responses import PlainTextResponse, StreamingResponse
+
+from research_team.api.schemas import ApprovePlanIn, CreateRunIn, LimitsIn, RunDetailOut, RunListOut, RunOut
+from research_team.api.security import limit_run_creation, require_token, screened
+from research_team.container import Container
+from research_team.core.budget import RunLimits
+from research_team.core.domains import DomainPolicy
+from research_team.events import PublishedEvent
+from research_team.persistence.models import RunEventRecord, RunRecord
+from research_team.service import TERMINAL, RunNotFoundError, RunRequest
+
+router = APIRouter(prefix="/api/runs", tags=["runs"])
+KEEPALIVE_SECONDS = 15.0
+
+
+def container(request: Request) -> Container:
+    return request.app.state.container  # type: ignore[no-any-return]
+
+
+def tighten[N: (int, float)](requested: N | None, cap: N) -> N:
+    """Clients may tighten a limit but never exceed the server's cap (NFR-01)."""
+    return cap if requested is None else min(requested, cap)
+
+
+@router.post("", status_code=status.HTTP_202_ACCEPTED, response_model=RunOut)
+async def create_run(
+    body: CreateRunIn, request: Request, owner: str = Depends(limit_run_creation), c: Container = Depends(container)
+) -> RunOut:
+    s, req = c.settings, body.limits or LimitsIn()
+    topic = screened(request, owner, lambda: c.gate.screen_topic(body.topic))  # before any run exists (ADR-006)
+    if body.llm_provider is not None and body.llm_provider not in c.gateway.provider_names:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"LLM provider {body.llm_provider!r} is not configured (available: {c.gateway.provider_names})",
+        )
+    server_blocked = DomainPolicy(operator_block=tuple(s.blocked_domains))
+    if refused := next((d for d in body.allow_domains if server_blocked.blocked_reason(d)), None):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{refused!r} cannot be used: this server blocks it")
+    limits = RunLimits(
+        max_steps=tighten(req.max_steps, s.max_steps),
+        max_tokens=tighten(req.max_tokens, s.max_tokens),
+        max_cost_usd=tighten(req.max_cost_usd, s.max_cost_usd),
+        max_revisions=tighten(req.max_revisions, s.max_revisions),
+    )
+    run = await c.service.start(RunRequest(
+        topic=topic, mode=body.mode, require_plan_approval=body.require_plan_approval,
+        limits=limits, owner=owner, llm_provider=body.llm_provider,
+        allow_domains=tuple(body.allow_domains), block_domains=tuple(body.block_domains),
+    ))
+    return RunOut.of(run)
+
+
+@router.get("", response_model=RunListOut)
+async def list_runs(
+    limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
+    owner: str = Depends(require_token), c: Container = Depends(container),
+) -> RunListOut:
+    rows, total = await c.repository.list(limit, offset, owner=owner)
+    return RunListOut(items=[RunOut.of(r) for r in rows], total=total, limit=limit, offset=offset)
+
+
+async def owned_run(
+    run_id: str, owner: str = Depends(require_token), c: Container = Depends(container)
+) -> RunRecord:
+    """The run, if it belongs to the calling token (T-44). Someone else's run and a missing run are both 404, so
+    run ids cannot be probed for existence."""
+    run = await c.repository.get(run_id)
+    if run is None or run.owner != owner:
+        raise RunNotFoundError(run_id)
+    return run
+
+
+@router.get("/{run_id}", response_model=RunDetailOut)
+async def get_run(run: RunRecord = Depends(owned_run)) -> RunDetailOut:
+    return RunDetailOut.of(run)
+
+
+@router.get("/{run_id}/report.md", response_class=PlainTextResponse)
+async def download_report(run: RunRecord = Depends(owned_run)) -> PlainTextResponse:
+    if not run.report_markdown:
+        return PlainTextResponse("No report available for this run yet.", status_code=404)
+    return PlainTextResponse(run.report_markdown, media_type="text/markdown; charset=utf-8", headers={
+        "Content-Disposition": f'attachment; filename="research-report-{run.id[:8]}.md"'})
+
+
+@router.post("/{run_id}/approve", status_code=status.HTTP_202_ACCEPTED)
+async def approve_plan(
+    run_id: str, body: ApprovePlanIn, request: Request,
+    run: RunRecord = Depends(owned_run), c: Container = Depends(container),
+) -> dict[str, str]:
+    plan = body.plan
+    edited = screened(request, run.owner, lambda: c.gate.screen_plan(plan)) if plan is not None else None
+    await c.service.approve_plan(run_id, body.approved, edited.model_dump() if edited else None)
+    return {"status": "accepted"}
+
+
+@router.post("/{run_id}/cancel", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(owned_run)])
+async def cancel_run(run_id: str, c: Container = Depends(container)) -> dict[str, str]:
+    await c.service.cancel(run_id)
+    return {"status": "accepted"}
+
+
+@router.post("/{run_id}/resume", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(owned_run)])
+async def resume_run(run_id: str, c: Container = Depends(container)) -> dict[str, str]:
+    await c.service.resume(run_id)
+    return {"status": "accepted"}
+
+
+def _sse(event: PublishedEvent | RunEventRecord) -> str:
+    if isinstance(event, RunEventRecord):
+        data = {"seq": event.seq, "run_id": event.run_id, "type": event.type, "agent": event.agent,
+                "payload": event.payload, "tokens_in": event.tokens_in, "tokens_out": event.tokens_out,
+                "cost_usd": event.cost_usd, "ts": event.created_at.isoformat()}
+    else:
+        data = event.to_json()
+    return f"id: {data['seq']}\ndata: {json.dumps(data, default=str)}\n\n"
+
+
+@router.get("/{run_id}/events", dependencies=[Depends(owned_run)])
+async def stream_events(
+    run_id: str,
+    request: Request,
+    after: int = Query(0, ge=0),
+    last_event_id: str | None = Header(None),
+    c: Container = Depends(container),
+) -> StreamingResponse:
+    """Replay persisted events after the cursor, then stream live ones (gap-free via seq)."""
+    cursor = int(last_event_id) if last_event_id and last_event_id.isdigit() else after
+    queue = c.bus.subscribe(run_id)  # subscribe BEFORE replay so nothing falls in between
+
+    async def generate() -> AsyncIterator[str]:
+        nonlocal cursor
+        try:
+            for record in await c.repository.events_after(run_id, cursor):
+                yield _sse(record)
+                cursor = record.seq
+            while not await request.is_disconnected():
+                run = await c.repository.get(run_id)
+                if run is not None and run.status in TERMINAL and queue.empty():
+                    yield "event: end\ndata: {}\n\n"
+                    return
+                try:
+                    live = await asyncio.wait_for(queue.get(), timeout=KEEPALIVE_SECONDS)
+                except TimeoutError:
+                    yield ": keep-alive\n\n"
+                    continue
+                if live.seq > cursor:
+                    yield _sse(live)
+                    cursor = live.seq
+        finally:
+            c.bus.unsubscribe(run_id, queue)
+
+    return StreamingResponse(generate(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

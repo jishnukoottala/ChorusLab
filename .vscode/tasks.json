@@ -1,0 +1,37 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Backend: migrate database",
+      "detail": "Apply database migrations (safe to repeat). Run automatically before the real API starts.",
+      "type": "shell",
+      "command": "uv run alembic upgrade head",
+      "options": { "cwd": "${workspaceFolder}/backend" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Backend: checks (ruff, mypy, pytest)",
+      "type": "shell",
+      "command": "uv run ruff check . && uv run mypy src && uv run pytest -q",
+      "options": { "cwd": "${workspaceFolder}/backend" },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Frontend: checks (typecheck, lint)",
+      "type": "shell",
+      "command": "npm run typecheck && npm run lint",
+      "options": { "cwd": "${workspaceFolder}/frontend" },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Browser tests (Playwright, installed Chrome)",
+      "type": "shell",
+      "command": "npm run test:e2e",
+      "options": { "cwd": "${workspaceFolder}/frontend", "env": { "PLAYWRIGHT_CHANNEL": "chrome" } },
+      "group": "test",
+      "problemMatcher": []
+    }
+  ]
+}

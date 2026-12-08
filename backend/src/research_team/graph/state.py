@@ -1,0 +1,34 @@
+"""Graph state. Values are plain JSON-able dicts so checkpoints are portable (SQLite/Postgres)."""
+
+from __future__ import annotations
+
+import operator
+from typing import Annotated, Any, TypedDict
+
+
+def merge_dicts(left: dict[str, Any] | None, right: dict[str, Any] | None) -> dict[str, Any]:
+    """Reducer: parallel researchers each add their sources without clobbering others."""
+    return {**(left or {}), **(right or {})}
+
+
+class ResearchState(TypedDict, total=False):
+    topic: str
+    max_revisions: int  # per-run limit, part of the run input (NFR-02)
+    plan: dict[str, Any]
+    plan_approved: bool
+    sources: Annotated[dict[str, dict[str, Any]], merge_dicts]
+    notes: Annotated[list[dict[str, Any]], operator.add]
+    draft: dict[str, Any]
+    verdicts: list[dict[str, Any]]
+    followup_queries: list[str]
+    revisions: int
+    report_markdown: str
+    citations: dict[str, int]  # source_id -> citation number in the rendered report
+    outcome: str  # completed | completed_with_warnings | rejected
+
+
+class ResearchTask(TypedDict):
+    """Payload of one parallel researcher (sent with LangGraph's Send API)."""
+
+    topic: str
+    sub_question: dict[str, Any]

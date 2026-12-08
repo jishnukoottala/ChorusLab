@@ -1,0 +1,100 @@
+@import "tailwindcss";
+@import "@fontsource-variable/radio-canada-big";
+@import "@fontsource-variable/red-hat-text";
+@import "@fontsource-variable/red-hat-mono";
+
+/*
+ * Design tokens (from design/desktop_version.html and design/mobile_version.html).
+ * The whole look lives here and in components/ui.tsx: components use these semantic names, never raw colours.
+ * Every text colour below meets WCAG 2.2 AA (4.5:1) on both `canvas` and `surface`; `fg-muted` is the dimmest
+ * text allowed. (The mock's #64748b is ~3.7:1 and is deliberately NOT used for text.)
+ */
+@theme {
+  --color-canvas: #0f172a;
+  --color-surface: #1e293b;
+  --color-surface-raised: #273449;
+  --color-line: #334155;
+  --color-line-subtle: #243247;
+
+  --color-fg: #f8fafc;
+  --color-fg-soft: #cbd5e1;
+  --color-fg-muted: #94a3b8;
+
+  --color-primary: #00f0ff;
+  --color-primary-hover: #00ccd9;
+  --color-on-primary: #000000;
+  --color-accent: #4edea3;
+  --color-danger: #f87171;
+
+  --font-display: "Radio Canada Big Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Red Hat Text Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Red Hat Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+/* WCAG 2.4.7 / 2.4.11: a clearly visible, high-contrast focus ring on everything focusable. */
+:focus-visible {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-primary) 35%, transparent);
+}
+
+/* WCAG 2.3.3: respect people who ask for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Rendered report (react-markdown output). */
+.report { color: var(--color-fg-soft); }
+.report h1 { font-size: 1.75rem; line-height: 1.25; font-weight: 600; color: var(--color-fg); margin: 0 0 1rem; }
+.report h2 { font-size: 1.25rem; line-height: 1.3; font-weight: 500; color: var(--color-fg); margin: 2rem 0 0.75rem; }
+.report h3 { font-size: 1.1rem; font-weight: 500; color: var(--color-fg); margin: 1.5rem 0 0.5rem; }
+.report p { line-height: 1.75; margin: 0 0 0.9rem; }
+.report strong { color: var(--color-fg); font-weight: 600; }
+.report ol, .report ul { margin: 0 0 0.9rem 1.5rem; line-height: 1.7; }
+.report ol { list-style: decimal; }
+.report ul { list-style: disc; }
+.report li::marker { color: var(--color-fg-muted); }
+.report a { color: var(--color-primary); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.report a:hover { color: var(--color-fg); }
+.report blockquote { border-left: 2px solid var(--color-primary); padding-left: 1rem; color: var(--color-fg-soft); margin: 0 0 0.9rem; }
+.report code { font-family: var(--font-mono); font-size: 0.85em; background: var(--color-surface); border-radius: 4px; padding: 0.1em 0.35em; }
+
+/* Tables scroll sideways inside their own box on narrow screens instead of widening the page. */
+.report .table-wrap { overflow-x: auto; margin: 0 0 1rem; border: 1px solid var(--color-line-subtle); border-radius: 12px; background: color-mix(in srgb, var(--color-surface) 30%, transparent); }
+.report table { width: 100%; border-collapse: collapse; font-size: 0.875rem; text-align: left; }
+.report th { background: color-mix(in srgb, var(--color-surface) 60%, transparent); color: var(--color-fg); font-family: var(--font-display); font-weight: 500; padding: 0.75rem 1rem; white-space: nowrap; }
+.report td { padding: 0.75rem 1rem; border-top: 1px solid var(--color-line-subtle); }
+.report td:first-child { color: var(--color-fg); font-weight: 500; }
+
+/* Native form controls pick up the brand colour (the page colour-scheme is already dark). */
+input[type="radio"],
+input[type="checkbox"] {
+  accent-color: var(--color-primary);
+}

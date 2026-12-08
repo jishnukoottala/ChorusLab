@@ -1,0 +1,146 @@
+"""Typed application settings, loaded from environment variables / .env (NFR-16)."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from research_team.core.domains import normalise_list
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+ProviderName = Literal["openai", "anthropic", "gemini"]
+DEFAULT_PROVIDER_ORDER: tuple[ProviderName, ...] = ("openai", "anthropic", "gemini")
+CsvList = NoDecode  # marker: parse comma-separated env values ourselves (see _split_csv)
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(REPO_ROOT / ".env", ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # --- App ---
+    app_env: Literal["local", "test", "staging", "production"] = "local"
+    log_level: str = "INFO"
+    # The browser never calls this API directly (the Next.js BFF does, server to server), so CORS is off by
+    # default. Only list origins here if some other browser client must call the API.
+    cors_origins: Annotated[list[str], CsvList] = Field(default_factory=list)
+    # Sites no run may use, whatever the person asks for (ADR-007). Comma-separated bare domains; a bad entry
+    # stops startup.
+    blocked_domains: Annotated[list[str], CsvList] = Field(default_factory=list)
+
+    # --- Auth & API rate limits (NFR-07, NFR-08) ---
+    api_tokens: Annotated[list[SecretStr], CsvList] = Field(default_factory=list)  # rotation
+    # Tokens held only by the Next.js server when it signs people in itself (GitHub sign-in). A request with one of
+    # these must name the signed-in person in X-ChorusLab-User, and runs are owned per person, not per token.
+    proxy_tokens: Annotated[list[SecretStr], CsvList] = Field(default_factory=list)
+    rate_limit_requests_per_minute: int = 120
+    rate_limit_runs_per_hour: int = 20
+    # Failed-authentication throttle (T-17): after this many wrong tokens from one client address within a
+    # minute that address is refused outright (even with a valid token) until its allowance refills.
+    auth_failures_per_minute: int = Field(default=10, ge=1)
+    # Rejected free text (input gate, ADR-006): after this many refusals per token within an hour that token may not
+    # submit free text until the allowance refills. Slows anyone probing for a phrasing that gets through.
+    input_rejections_per_hour: int = Field(default=10, ge=1)
+    # Take the client address from X-Forwarded-For (right-most entry). Enable ONLY behind a proxy that
+    # appends the real client address; otherwise a client could choose its own address and dodge the throttle.
+    trust_forwarded_for: bool = False
+    max_concurrent_runs: int = 3
+
+    # --- Persistence (NFR-13) ---
+    database_url: str = f"sqlite+aiosqlite:///{REPO_ROOT / 'backend' / 'data' / 'research.db'}"
+
+    # --- LLM gateway (FR-15, NFR-04) ---
+    llm_provider_order: Annotated[list[ProviderName], CsvList] = Field(
+        default_factory=lambda: list(DEFAULT_PROVIDER_ORDER)
+    )
+    openai_api_key: SecretStr | None = None
+    openai_base_url: str | None = None
+    openai_model_strong: str = "gpt-4.1"
+    openai_model_fast: str = "gpt-4.1-mini"
+    anthropic_api_key: SecretStr | None = None
+    anthropic_model_strong: str = "claude-sonnet-4-5"
+    anthropic_model_fast: str = "claude-haiku-4-5"
+    google_gemini_api_key: SecretStr | None = None
+    # Flash-lite for both tiers: gemini-3.8-flash was measured at ~55 s for a trivial prompt (2026-11-20),
+    # which blows the 60 s gateway timeout. Raise GEMINI_MODEL_STRONG when capacity recovers.
+    gemini_model_strong: str = "gemini-3.1-flash-lite"
+    gemini_model_fast: str = "gemini-3.1-flash-lite"
+    llm_timeout_seconds: float = 60.0
+    llm_max_retries: int = 2
+    llm_requests_per_minute: int = 60  # per provider
+    llm_max_concurrency: int = 8  # per provider
+    circuit_breaker_failure_threshold: int = 3
+    circuit_breaker_cooldown_seconds: float = 30.0
+    pricing_file: Path = REPO_ROOT / "config" / "pricing.yaml"
+    # What the input gate refuses (ADR-006). A broken file stops the server at startup.
+    content_policy_file: Path = REPO_ROOT / "config" / "content_policy.yaml"
+
+    # --- Tools (NFR-03, NFR-06) ---
+    tavily_api_key: SecretStr | None = None
+    tool_timeout_seconds: float = 15.0
+    tool_max_retries: int = 3
+    search_results_per_query: int = 5
+    max_sources_per_question: int = 4
+    max_page_chars: int = 24_000
+    max_download_bytes: int = 3_000_000
+    outbound_proxy: str | None = None  # e.g. http://proxy.example.com:8080
+
+    # --- Run limits (NFR-01, NFR-02) ---
+    max_sub_questions: int = 5
+    max_revisions: int = 2
+    max_steps: int = 40
+    max_tokens: int = 300_000
+    max_cost_usd: float = 0.50
+    # Aggregate ceilings over rolling windows (T-19). The monthly default is the brief's $300 ceiling;
+    # the daily one stops a burst early (it is about 3x an average day at 50 runs/day).
+    max_daily_cost_usd: float = Field(default=25.0, gt=0)
+    max_monthly_cost_usd: float = Field(default=300.0, gt=0)
+    # Optional per-person 24-hour ceiling (same accounting as the aggregate ones). Unset = no per-person limit.
+    max_user_daily_cost_usd: float | None = Field(default=None, gt=0)
+    researcher_concurrency: int = 4
+
+    # --- Observability (NFR-09) ---
+    langfuse_public_key: SecretStr | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_host: str = "https://cloud.langfuse.com"
+
+    @field_validator("api_tokens", "proxy_tokens", "cors_origins", "llm_provider_order", "blocked_domains",
+                     mode="before")
+    @classmethod
+    def _split_csv(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
+
+    @field_validator("blocked_domains")
+    @classmethod
+    def _valid_blocked_domains(cls, value: list[str]) -> list[str]:
+        return normalise_list(value, "BLOCKED_DOMAINS")
+
+    @field_validator(
+        "openai_api_key", "anthropic_api_key", "google_gemini_api_key", "tavily_api_key",
+        "langfuse_public_key", "langfuse_secret_key", "openai_base_url", "max_user_daily_cost_usd", mode="before",
+    )
+    @classmethod
+    def _blank_is_unset(cls, value: object) -> object:
+        """`KEY=` in .env means 'not configured', not 'configured with an empty key'."""
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @property
+    def langfuse_enabled(self) -> bool:
+        return bool(self.langfuse_public_key and self.langfuse_secret_key)
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.database_url.startswith("sqlite")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

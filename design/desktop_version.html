@@ -1,0 +1,413 @@
+<!DOCTYPE html><html class="dark" lang="en"><head>
+  <meta charset="utf-8">
+  <meta content="width=device-width, initial-scale=1.0" name="viewport">
+  <title>Axiom — Simplified Research (Radio Canada Big)</title>
+  <link href="https://fonts.googleapis.com" rel="preconnect">
+  <link crossorigin href="https://fonts.gstatic.com" rel="preconnect">
+  <link href="https://fonts.googleapis.com/css2?family=Radio+Canada+Big:wght@400;500;600&amp;family=Red+Hat+Mono:wght@400;500&amp;family=Red+Hat+Text:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,300..500,0..1,-50..200" rel="stylesheet">
+  <style>
+    @layer base {
+      html, body {
+        margin: 0;
+        padding: 0;
+        font-family: 'Red Hat Text', sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      body {
+        overscroll-behavior: none;
+      }
+    }
+    .cite-chip {
+      transition: background-color 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out;
+    }
+    .quote-card {
+      transition: border-color 150ms ease-out, background-color 150ms ease-out;
+    }
+  </style>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#00f0ff',
+        'on-primary': '#000000',
+        'primary-hover': '#00ccd9',
+        'secondary': '#4edea3',
+        'accent': '#4edea3',
+        'neutral': '#101419',
+        'surface': '#1e293b',
+        'on-surface': '#f8fafc',
+        'on-surface-variant': '#94a3b8',
+        'surface-dim': '#0f172a',
+        'surface-container': '#334155',
+        'background': '#0f172a',
+        'text-primary': '#f8fafc',
+        'text-secondary': '#94a3b8',
+        'text-muted': '#64748b',
+        'border': '#334155',
+        'outline': '#334155',
+        'border-subtle': '#1e293b',
+        'error': '#F15D5D',
+        'success': '#10b981',
+      },
+      borderRadius: {
+        'sm': '2px',
+        'DEFAULT': '4px',
+        'md': '6px',
+        'lg': '8px',
+        'xl': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'unit': '8px',
+        'xs': '4px',
+        'sm': '8px',
+        'md': '16px',
+        'lg': '24px',
+        'xl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Radio Canada Big"', 'sans-serif'],
+        'headline': ['"Radio Canada Big"', 'sans-serif'],
+        'title': ['"Radio Canada Big"', 'sans-serif'],
+        'body': ['"Red Hat Text"', 'sans-serif'],
+        'label': ['"Red Hat Mono"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '1.2', fontWeight: '600' }],
+        'display-lg-mobile': ['36px', { lineHeight: '1.25', fontWeight: '600' }],
+        'headline-lg': ['32px', { lineHeight: '1.25', fontWeight: '600' }],
+        'headline-md': ['28px', { lineHeight: '1.25', fontWeight: '600' }],
+        'headline-sm': ['24px', { lineHeight: '1.3', fontWeight: '500' }],
+        'title-lg': ['20px', { lineHeight: '1.35', fontWeight: '500' }],
+        'body-md': ['16px', { lineHeight: '1.6', fontWeight: '400' }],
+        'body-sm': ['14px', { lineHeight: '1.55', fontWeight: '400' }],
+        'label-sm': ['12px', { lineHeight: '1.5', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'fast': '150ms',
+        'standard': '250ms',
+      },
+      transitionTimingFunction: {
+        'fast': 'ease-out',
+        'standard': 'ease-in-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <script>
+    if (globalThis.tailwind && globalThis.tailwind.config) {
+      globalThis.tailwind.config.theme.extend.fontFamily.display = ['"Radio Canada Big"', 'sans-serif'];
+      globalThis.tailwind.config.theme.extend.fontFamily.headline = ['"Radio Canada Big"', 'sans-serif'];
+      globalThis.tailwind.config.theme.extend.fontFamily.title = ['"Radio Canada Big"', 'sans-serif'];
+    }
+  </script>
+</head>
+<body class="bg-background text-text-primary min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Minimal Header -->
+  <header class="border-b border-border-subtle bg-surface-dim/90 backdrop-blur-sm sticky top-0 z-20">
+    <div class="max-w-[1200px] mx-auto px-6 h-14 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <span class="w-2 h-2 rounded-full bg-secondary"></span>
+        <span class="font-headline text-[16px] font-medium tracking-tight text-text-primary">Axiom</span>
+        <span class="text-text-muted text-body-sm">/</span>
+        <span class="text-text-secondary text-body-sm">Research</span>
+      </div>
+
+      <div class="flex items-center gap-4">
+        <span id="status-badge" class="hidden sm:inline-flex items-center gap-1.5 font-label text-label-sm text-text-secondary">
+          <span class="w-1.5 h-1.5 rounded-full bg-success"></span>
+          4 sources quoted
+        </span>
+        <button id="toggle-mode-btn" type="button" onclick="toggleEmptyState()" class="text-body-sm font-medium text-text-secondary hover:text-text-primary border border-border hover:border-text-muted rounded-lg px-3 py-1.5 transition-colors duration-fast flex items-center gap-1.5">
+          <span class="material-symbols-outlined text-[16px]">add</span>
+          <span id="toggle-mode-label">New query</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-[1200px] w-full mx-auto px-6 py-8">
+
+    <!-- Unified Single Prompt Box (Research Topic + Output Structure) -->
+    <section id="prompt-section" class="max-w-[760px] mx-auto mb-10 transition-all duration-standard">
+      <div id="empty-heading" class="hidden text-center mb-8 pt-12">
+        <h1 class="font-headline text-headline-lg text-text-primary font-medium tracking-tight mb-2">
+          What would you like to research?
+        </h1>
+        <p class="text-body-sm text-text-secondary">
+          Describe your question and how you want the answer structured. Every claim is quoted from its source.
+        </p>
+      </div>
+
+      <form onsubmit="handleSearch(event)" class="bg-surface/70 border border-border focus-within:border-primary/50 rounded-xl p-4 transition-colors duration-fast">
+        <label for="research-input" class="sr-only">Research topic and output structure</label>
+        <textarea id="research-input" rows="2" class="w-full bg-transparent text-body-md text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded resize-none leading-relaxed" placeholder="Ask a research question and specify the output structure...">Compare retrieval-augmented generation (RAG) vs. long-context models for enterprise legal discovery.</textarea>
+
+        <div class="mt-3 pt-3 border-t border-border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-2 flex-1 min-w-0">
+            <span class="font-label text-label-sm text-text-secondary shrink-0">Output:</span>
+            <input id="structure-input" type="text" value="Executive summary, comparison table, and key trade-offs" placeholder="e.g. Bullet points, comparison table, executive memo..." class="w-full bg-transparent text-body-sm text-text-secondary focus:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded truncate">
+          </div>
+
+          <button type="submit" class="bg-primary hover:bg-primary-hover text-on-primary font-headline text-body-sm font-medium rounded-lg px-4 py-1.5 transition-colors duration-fast shrink-0 flex items-center justify-center gap-1.5">
+            <span>Research</span>
+            <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Two-Column Workspace: Central Research Output + Right-Side Source Quotes -->
+    <section id="results-grid" class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+
+      <!-- Central Part: Research Output -->
+      <article class="lg:col-span-8 space-y-8">
+        <header class="border-b border-border-subtle pb-5">
+          <div class="flex items-center gap-2 font-label text-label-sm text-text-secondary mb-2">
+            <span>RESEARCH SYNTHESIS</span>
+            <span>·</span>
+            <span>4 VERIFIED SOURCES</span>
+          </div>
+          <h1 class="font-headline text-headline-md text-text-primary font-medium tracking-tight leading-snug">
+            RAG vs. Long-Context Models for Enterprise Legal Discovery
+          </h1>
+        </header>
+
+        <!-- Section 1: Executive Summary -->
+        <section class="space-y-3">
+          <h2 class="font-headline text-title-lg text-text-primary font-medium">Executive Summary</h2>
+          <p class="text-body-md text-text-secondary leading-relaxed">
+            For enterprise legal discovery across large document corpora, retrieval-augmented generation (RAG) remains significantly more cost-effective and auditable than passing full collections into long-context windows
+            <button type="button" onclick="focusQuote(1)" class="cite-chip inline-flex items-center font-label text-label-sm text-primary bg-primary/10 hover:bg-primary/20 border border-primary/20 rounded px-1.5 py-0.5 mx-0.5 align-baseline">[1]</button>.
+            While 1M+ token windows reduce chunking artifacts on single-contract reviews, attention degradation in the middle of long prompts lowers recall on multi-document cross-examination
+            <button type="button" onclick="focusQuote(2)" class="cite-chip inline-flex items-center font-label text-label-sm text-primary bg-primary/10 hover:bg-primary/20 border border-primary/20 rounded px-1.5 py-0.5 mx-0.5 align-baseline">[2]</button>.
+          </p>
+          <p class="text-body-md text-text-secondary leading-relaxed">
+            Production legal teams increasingly adopt a hybrid pattern: sparse + dense retrieval narrows the corpus to the top 20–40 relevant exhibits, which are then reasoned over inside a long-context window for high-precision synthesis
+            <button type="button" onclick="focusQuote(3)" class="cite-chip inline-flex items-center font-label text-label-sm text-primary bg-primary/10 hover:bg-primary/20 border border-primary/20 rounded px-1.5 py-0.5 mx-0.5 align-baseline">[3]</button>.
+          </p>
+        </section>
+
+        <!-- Section 2: Comparison Table -->
+        <section class="space-y-3">
+          <h2 class="font-headline text-title-lg text-text-primary font-medium">Comparison</h2>
+          <div class="border border-border-subtle rounded-xl overflow-hidden bg-surface/30">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-border-subtle bg-surface/60">
+                  <th class="py-3 px-4 font-headline text-body-sm font-medium text-text-primary">Dimension</th>
+                  <th class="py-3 px-4 font-headline text-body-sm font-medium text-text-primary">RAG Pipeline</th>
+                  <th class="py-3 px-4 font-headline text-body-sm font-medium text-text-primary">Long-Context (1M+)</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border-subtle text-body-sm text-text-secondary">
+                <tr>
+                  <td class="py-3 px-4 font-medium text-text-primary">Query Latency</td>
+                  <td class="py-3 px-4">1.2s – 2.5s</td>
+                  <td class="py-3 px-4">14s – 38s</td>
+                </tr>
+                <tr>
+                  <td class="py-3 px-4 font-medium text-text-primary">Cost per 10M Tokens</td>
+                  <td class="py-3 px-4">$0.18 – $0.45</td>
+                  <td class="py-3 px-4">$12.50 – $25.00</td>
+                </tr>
+                <tr>
+                  <td class="py-3 px-4 font-medium text-text-primary">Citation Auditability</td>
+                  <td class="py-3 px-4">Chunk &amp; page level</td>
+                  <td class="py-3 px-4">Requires post-hoc span check</td>
+                </tr>
+                <tr>
+                  <td class="py-3 px-4 font-medium text-text-primary">Best Fit</td>
+                  <td class="py-3 px-4">Large discovery corpora (10k+ files)</td>
+                  <td class="py-3 px-4">Deep review of 1–5 complex agreements</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Section 3: Key Trade-offs -->
+        <section class="space-y-3">
+          <h2 class="font-headline text-title-lg text-text-primary font-medium">Key Trade-offs</h2>
+          <ul class="space-y-3 text-body-md text-text-secondary">
+            <li class="flex items-start gap-3">
+              <span class="w-1.5 h-1.5 rounded-full bg-text-muted mt-2.5 shrink-0"></span>
+              <span>
+                <strong class="font-medium text-text-primary">Recall vs. Precision:</strong>
+                Fixed-size chunking in RAG can sever cross-references across clauses, whereas long-context models preserve full document structure at the expense of higher false-positive drift
+                <button type="button" onclick="focusQuote(2)" class="cite-chip inline-flex items-center font-label text-label-sm text-primary bg-primary/10 hover:bg-primary/20 border border-primary/20 rounded px-1.5 py-0.5 mx-0.5 align-baseline">[2]</button>.
+              </span>
+            </li>
+            <li class="flex items-start gap-3">
+              <span class="w-1.5 h-1.5 rounded-full bg-text-muted mt-2.5 shrink-0"></span>
+              <span>
+                <strong class="font-medium text-text-primary">Latency &amp; Unit Economics:</strong>
+                Repeated queries over static discovery sets favor indexed RAG; long-context inference scales linearly in cost unless prefix caching covers the entire case file
+                <button type="button" onclick="focusQuote(4)" class="cite-chip inline-flex items-center font-label text-label-sm text-primary bg-primary/10 hover:bg-primary/20 border border-primary/20 rounded px-1.5 py-0.5 mx-0.5 align-baseline">[4]</button>.
+              </span>
+            </li>
+            <li class="flex items-start gap-3">
+              <span class="w-1.5 h-1.5 rounded-full bg-text-muted mt-2.5 shrink-0"></span>
+              <span>
+                <strong class="font-medium text-text-primary">Verifiability:</strong>
+                Legal workflows require exact exhibit and paragraph provenance; hybrid retrieve-then-read pipelines retain deterministic source links while improving synthesis coherence
+                <button type="button" onclick="focusQuote(3)" class="cite-chip inline-flex items-center font-label text-label-sm text-primary bg-primary/10 hover:bg-primary/20 border border-primary/20 rounded px-1.5 py-0.5 mx-0.5 align-baseline">[3]</button>.
+              </span>
+            </li>
+          </ul>
+        </section>
+      </article>
+
+      <!-- Right Side Panel: Where the Research Is Quoted From -->
+      <aside class="lg:col-span-4 lg:sticky lg:top-20 space-y-4">
+        <div class="flex items-center justify-between pb-2 border-b border-border-subtle">
+          <h2 class="font-headline text-body-sm font-medium uppercase tracking-wider text-text-secondary">
+            Sources &amp; Quotes
+          </h2>
+          <span class="font-label text-label-sm text-text-secondary">4 excerpts</span>
+        </div>
+
+        <div class="space-y-3">
+          <!-- Quote 1 -->
+          <div id="quote-1" onclick="focusQuote(1)" class="quote-card cursor-pointer bg-surface/40 border border-border-subtle hover:border-border rounded-xl p-4 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="font-label text-label-sm text-primary bg-primary/10 border border-primary/20 rounded px-1.5 py-0.5 shrink-0">[1]</span>
+                <span class="font-headline text-body-sm font-medium text-text-primary truncate">Retrieval vs. Long-Context Benchmarks</span>
+              </div>
+              <span class="w-1.5 h-1.5 rounded-full bg-success shrink-0" title="Verified source"></span>
+            </div>
+            <blockquote class="border-l-2 border-primary/40 pl-3 text-body-sm text-text-secondary leading-relaxed">
+              &#34;Across corpora exceeding 500k tokens, hybrid RAG achieves 94% of long-context F1 at roughly 1/30th the per-query inference cost.&#34;
+            </blockquote>
+            <div class="font-label text-label-sm text-text-secondary flex items-center justify-between">
+              <span>arxiv.org · 2407.16833</span>
+              <span>p. 6</span>
+            </div>
+          </div>
+
+          <!-- Quote 2 -->
+          <div id="quote-2" onclick="focusQuote(2)" class="quote-card cursor-pointer bg-surface/40 border border-border-subtle hover:border-border rounded-xl p-4 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="font-label text-label-sm text-primary bg-primary/10 border border-primary/20 rounded px-1.5 py-0.5 shrink-0">[2]</span>
+                <span class="font-headline text-body-sm font-medium text-text-primary truncate">LegalBench Long-Context Audit</span>
+              </div>
+              <span class="w-1.5 h-1.5 rounded-full bg-success shrink-0" title="Verified source"></span>
+            </div>
+            <blockquote class="border-l-2 border-primary/40 pl-3 text-body-sm text-text-secondary leading-relaxed">
+              &#34;Multi-hop clause resolution drops by 18.4% when target exhibits sit in the middle third of a 512k-token prompt.&#34;
+            </blockquote>
+            <div class="font-label text-label-sm text-text-secondary flex items-center justify-between">
+              <span>hai.stanford.edu</span>
+              <span>Sec. 4.2</span>
+            </div>
+          </div>
+
+          <!-- Quote 3 -->
+          <div id="quote-3" onclick="focusQuote(3)" class="quote-card cursor-pointer bg-surface/40 border border-border-subtle hover:border-border rounded-xl p-4 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="font-label text-label-sm text-primary bg-primary/10 border border-primary/20 rounded px-1.5 py-0.5 shrink-0">[3]</span>
+                <span class="font-headline text-body-sm font-medium text-text-primary truncate">Enterprise Discovery Patterns</span>
+              </div>
+              <span class="w-1.5 h-1.5 rounded-full bg-success shrink-0" title="Verified source"></span>
+            </div>
+            <blockquote class="border-l-2 border-primary/40 pl-3 text-body-sm text-text-secondary leading-relaxed">
+              &#34;Retrieve-then-read pipelines pair BM25 + dense reranking to shortlist 20–40 exhibits before full-context synthesis, preserving exhibit-level provenance.&#34;
+            </blockquote>
+            <div class="font-label text-label-sm text-text-secondary flex items-center justify-between">
+              <span>acm.org · SIGIR</span>
+              <span>p. 114</span>
+            </div>
+          </div>
+
+          <!-- Quote 4 -->
+          <div id="quote-4" onclick="focusQuote(4)" class="quote-card cursor-pointer bg-surface/40 border border-border-subtle hover:border-border rounded-xl p-4 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="font-label text-label-sm text-primary bg-primary/10 border border-primary/20 rounded px-1.5 py-0.5 shrink-0">[4]</span>
+                <span class="font-headline text-body-sm font-medium text-text-primary truncate">Prefix Caching Economics</span>
+              </div>
+              <span class="w-1.5 h-1.5 rounded-full bg-success shrink-0" title="Verified source"></span>
+            </div>
+            <blockquote class="border-l-2 border-primary/40 pl-3 text-body-sm text-text-secondary leading-relaxed">
+              &#34;Without &gt;=75% cache hit rates across a static matter folder, long-context prompt pricing exceeds indexed retrieval by an order of magnitude.&#34;
+            </blockquote>
+            <div class="font-label text-label-sm text-text-secondary flex items-center justify-between">
+              <span>engineering.axiom.ai</span>
+              <span>2024</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+    </section>
+  </main>
+
+  <script>
+    let isInputOnly = false;
+
+    function focusQuote(id) {
+      document.querySelectorAll('.quote-card').forEach((card) => {
+        card.classList.remove('border-primary/60', 'bg-surface/80');
+        card.classList.add('border-border-subtle', 'bg-surface/40');
+      });
+      const target = document.getElementById(`quote-${id}`);
+      if (target) {
+        target.classList.remove('border-border-subtle', 'bg-surface/40');
+        target.classList.add('border-primary/60', 'bg-surface/80');
+        target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+
+    function toggleEmptyState() {
+      isInputOnly = !isInputOnly;
+      const resultsGrid = document.getElementById('results-grid');
+      const emptyHeading = document.getElementById('empty-heading');
+      const statusBadge = document.getElementById('status-badge');
+      const toggleLabel = document.getElementById('toggle-mode-label');
+      const researchInput = document.getElementById('research-input');
+      const structureInput = document.getElementById('structure-input');
+
+      if (isInputOnly) {
+        resultsGrid.classList.add('hidden');
+        emptyHeading.classList.remove('hidden');
+        statusBadge.classList.add('hidden');
+        toggleLabel.textContent = 'View sample output';
+        researchInput.value = '';
+        structureInput.value = '';
+        researchInput.focus();
+      } else {
+        resultsGrid.classList.remove('hidden');
+        emptyHeading.classList.add('hidden');
+        statusBadge.classList.remove('hidden');
+        toggleLabel.textContent = 'New query';
+        if (!researchInput.value.trim()) {
+          researchInput.value = 'Compare retrieval-augmented generation (RAG) vs. long-context models for enterprise legal discovery.';
+        }
+        if (!structureInput.value.trim()) {
+          structureInput.value = 'Executive summary, comparison table, and key trade-offs';
+        }
+      }
+    }
+
+    function handleSearch(e) {
+      e.preventDefault();
+      if (isInputOnly) {
+        toggleEmptyState();
+      }
+    }
+  </script>
+
+
+</body></html>

@@ -1,0 +1,49 @@
+# --- Secrets & local config ---
+.env
+.env.*
+!.env.example
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# --- Local data ---
+*.db
+*.db-journal
+*.sqlite3
+backend/data/
+eval/results/
+
+# --- Node / Next.js ---
+node_modules/
+.next/
+out/
+frontend/test-results/
+frontend/playwright-report/
+*.tsbuildinfo
+next-env.d.ts
+
+# --- OS / editors ---
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
+!.vscode/settings.json
+!.vscode/extensions.json
+
+
+code_walkthrough/
+
+docs/reference/sample_deployment_model.txt
+docs/reference/sample_risk_register.txt

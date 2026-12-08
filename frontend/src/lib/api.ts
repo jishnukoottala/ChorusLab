@@ -1,0 +1,70 @@
+import type { CreateRunInput, ResearchPlan, Run, RunDetail, RunList, SystemStatus } from "./types";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const BASE = "/api/backend";
+export const SESSION_EXPIRED_EVENT = "session-expired";
+
+/** FastAPI returns `detail` as a string, or as a list of validation problems. */
+function describeError(detail: unknown, fallback: string): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    // pydantic prefixes errors raised by our own validators with "Value error, "; that is noise to a person.
+    return detail
+      .map((d: { loc?: unknown[]; msg?: string }) => `${d.loc?.slice(1).join(".") ?? "input"}: ${d.msg?.replace(/^Value error, /, "")}`)
+      .join("; ");
+  }
+  return fallback;
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(`${BASE}${path}`, {
+    ...init,
+    headers: { "content-type": "application/json", ...init.headers },
+    cache: "no-store",
+  });
+  // Announce expiry once, centrally; <SessionWatcher> performs the navigation.
+  if (response.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { detail?: unknown };
+    throw new ApiError(response.status, describeError(body.detail, `Request failed (${response.status})`));
+  }
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+const post = <T>(path: string, body?: unknown) =>
+  request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+
+export const api = {
+  listRuns: () => request<RunList>("/runs?limit=50"),
+  systemStatus: () => request<SystemStatus>("/system/status"),
+  getRun: (id: string) => request<RunDetail>(`/runs/${id}`),
+  createRun: (input: CreateRunInput) => post<Run>("/runs", input),
+  approvePlan: (id: string, approved: boolean, plan?: ResearchPlan) => post<void>(`/runs/${id}/approve`, { approved, plan }),
+  cancelRun: (id: string) => post<void>(`/runs/${id}/cancel`),
+  resumeRun: (id: string) => post<void>(`/runs/${id}/resume`),
+  reportUrl: (id: string) => `${BASE}/runs/${id}/report.md`,
+};
+
+export async function login(token: string): Promise<void> {
+  const response = await fetch("/api/session", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ token }),
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { detail?: string };
+    throw new ApiError(response.status, body.detail ?? "Sign-in failed.");
+  }
+}
+
+export async function logout(): Promise<void> {
+  await fetch("/api/session", { method: "DELETE" });
+}

@@ -1,0 +1,104 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { api } from "@/lib/api";
+import { emptyOnAllowedSites, isMilestone, isTerminal, sumUsage } from "@/lib/format";
+import { useRunEvents } from "@/lib/use-run-events";
+import { usePolling } from "@/lib/use-polling";
+import { ClaimVerification } from "./claim-verification";
+import { PlanReview } from "./plan-review";
+import { ReportView } from "./report-view";
+import { RunHeader } from "./run-header";
+import { TraceTimeline } from "./trace-timeline";
+import { UsagePanel } from "./usage-panel";
+import { Card, ErrorMessage, Notice } from "./ui";
+
+const SAFETY_REFRESH_MS = 15_000;
+
+export function RunView({ runId }: { runId: string }) {
+  const { events, state } = useRunEvents(runId);
+  const { data: run, error, refresh } = usePolling(() => api.getRun(runId), SAFETY_REFRESH_MS);
+
+  // Re-fetch the run whenever the trace reports something that changes what we display.
+  const milestoneSeq = useMemo(() => events.findLast(isMilestone)?.seq ?? 0, [events]);
+  useEffect(() => {
+    if (milestoneSeq > 0) void refresh();
+  }, [milestoneSeq, refresh]);
+
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  if (error && !run) {
+    return (
+      <>
+        <ErrorMessage>Could not load this run: {error.message}</ErrorMessage>
+        <p className="mt-4"><Link href="/" className="text-primary underline">Back to all runs</Link></p>
+      </>
+    );
+  }
+  if (!run) return <p className="text-sm text-fg-muted">Loading run…</p>;
+
+  const spent = isTerminal(run.status)
+    ? { cost: run.usage.cost_usd, tokens: run.usage.tokens_in + run.usage.tokens_out, steps: run.usage.steps }
+    : sumUsage(events);
+  // A page whose text looks like instructions to an AI is left out before any model sees it (ADR-006).
+  const excludedSources = events.filter((e) => e.type === "source_excluded").length;
+  // With an "only these sites" list, a part with no sources is the list's doing: say so and say what to do (ADR-007).
+  const emptyParts = run.allow_domains.length > 0 ? emptyOnAllowedSites(events) : 0;
+
+  async function act(action: () => Promise<unknown>) {
+    setActionError(null);
+    try {
+      await action();
+      await refresh();
+    } catch (e) {
+      setActionError((e as Error).message);
+    }
+  }
+
+  return (
+    <>
+      <RunHeader run={run} onCancel={() => act(() => api.cancelRun(run.id))} onResume={() => act(() => api.resumeRun(run.id))} />
+      {actionError && <div className="mb-4"><ErrorMessage>{actionError}</ErrorMessage></div>}
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="space-y-6">
+          {run.status === "awaiting_approval" && run.plan && (
+            <PlanReview runId={run.id} plan={run.plan} onDecided={refresh} />
+          )}
+          {run.error && (
+            <Card title="What went wrong" headingId="error-heading">
+              <ErrorMessage>{run.error}</ErrorMessage>
+            </Card>
+          )}
+          {run.report_markdown && <ReportView runId={run.id} markdown={run.report_markdown} />}
+          {excludedSources > 0 && (
+            <Notice>
+              {excludedSources} source{excludedSources === 1 ? " was" : "s were"} left out because the text looked like instructions to an
+              AI. None of it was shown to the AI. The trace lists each one with the matching text.
+            </Notice>
+          )}
+          {emptyParts > 0 && (
+            <Notice>
+              {emptyParts} part{emptyParts === 1 ? "" : "s"} of this research found nothing on your allowed sites ({run.allow_domains.join(", ")}).
+              The rest of the web was not used. To widen the search,{" "}
+              <Link href="/" className="underline">
+                start a new run
+              </Link>{" "}
+              with more sites, or none.
+            </Notice>
+          )}
+          {!run.report_markdown && !run.error && run.status !== "awaiting_approval" && (
+            <Card title="Report" headingId="pending-report-heading">
+              <p className="text-sm text-fg-muted">The report appears here once the writer and critic are done.</p>
+            </Card>
+          )}
+        </div>
+        <div className="space-y-6">
+          {run.result && <ClaimVerification result={run.result} />}
+          <UsagePanel spent={spent} limits={run.limits} />
+          <TraceTimeline events={events} state={state} />
+        </div>
+      </div>
+    </>
+  );
+}

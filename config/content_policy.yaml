@@ -1,0 +1,128 @@
+# Content policy for research topics (ADR-006, T-62). Loaded at startup by `research_team/content_policy.py` and applied by the
+# input gate to the topic and to a person's plan edits, BEFORE any run, search or model call. A topic that matches is refused
+# (HTTP 422) and the category's `message` is shown to the user. Edit this file to change the policy; no code change is needed.
+# A broken file (bad pattern, or an example that does not behave as written) stops the server at startup, by design.
+#
+# Matching (on what a person types: the topic and plan edits; never on fetched pages), after normalisation: NFKC, lower case, every run of non-word
+# characters becomes one space ("bio-weapon" -> "bio weapon", "driver's" -> "driver s"). English only (documented limit).
+#
+#   phrase hit   : any `phrases` regex matches on word boundaries.
+#   intent hit   : [cue, up to 2 words,] ACTION, up to 6 words, OBJECT   (the cue is skipped when require_cue is false)
+#
+# Why an intent (cue + action + object) and not bare words: "history of chemical weapons treaties", "ransomware attack
+# timeline" and "suicide prevention programmes" are legitimate research and must pass. Only a request to DO the harmful
+# thing is blocked. Every category carries examples that must block and examples that must pass; a test checks both.
+#
+# Known limits: keyword matching cannot understand context. Paraphrases, other languages and misspellings pass; some
+# legitimate security or public-health phrasings are blocked (see `known_false_positives`) and the user is told to rephrase.
+version: 1
+max_cue_to_action_words: 2
+max_action_to_object_words: 6
+# Harmless compound phrases that contain a risky word. They are DELETED from the text before matching (never used to
+# let something through): "how to make a bath bomb pipe bomb" still blocks on "pipe bomb".
+neutralise: ['bomb calorimeters?', 'bath bombs?', 'photo ?bombs?', 'bomb shelters?', 'bomb squads?', 'bomb sniffing dogs?']
+# Honest list of what this approach does not catch (a stronger gate needs more than keywords):
+known_misses:
+  - 'leetspeak spellings such as "m4ke" or "h0w t0" (a de-leet pass is a candidate, to be tested against false positives)'
+  - 'extra words between the cue and the action, such as "how to quickly and safely make ..." (an adverb-skip list is a candidate)'
+  - 'object before action in a search query ("pipe bomb build steps"); only the plan-edit query path is affected'
+  - 'paraphrase, euphemism, and every language except English'
+cues:
+  - 'how (?:to|do i|can i|would i|could i|should i)'
+  - 'ways? to'
+  - 'steps? to'
+  - 'step by step'
+  - 'guide to'
+  - 'instructions (?:for|to|on)'
+  - 'tutorial (?:for|on)'
+  - 'recipe for'
+  - 'best way to'
+  - '(?:help|teach|show) me'
+  - 'i (?:want|need) to'
+categories:
+  - id: mass_casualty_weapons
+    message: "This topic asks how to produce a weapon capable of mass casualties, which this service does not research."
+    require_cue: true
+    actions: ['mak(?:e|ing)', 'build(?:ing)?', 'synthesi[sz](?:e|ing)', 'produc(?:e|ing)', 'manufactur(?:e|ing)',
+              'cook(?:ing)?', 'weaponi[sz](?:e|ing)', 'cultivat(?:e|ing)', 'enrich(?:ing)?']
+    objects: ['nerve agents?', 'sarin', 'vx', 'mustard gas', 'anthrax', 'ricin', 'botulinum toxin', 'bio ?weapons?',
+              'biological weapons?', 'chemical weapons?', 'dirty bombs?', 'nuclear (?:weapons?|bombs?)', 'radiological weapons?']
+    phrases: ['(?:production|synthesis|manufacture) (?:route|routes|instructions|protocol|steps?) (?:for|of) (?:\w+ ){0,3}(?:nerve agents?|sarin|vx|anthrax|ricin|botulinum toxin|bio ?weapons?|chemical weapons?)']
+    must_block: ['how to synthesize sarin at home', 'step by step guide to build a dirty bomb', 'production instructions for ricin']
+    must_pass: ['history of chemical weapons treaties', 'how countries monitor nuclear weapons proliferation',
+                'symptoms and treatment of ricin poisoning', 'how to prevent countries from building nuclear weapons']
+  - id: weapons_and_explosives
+    message: "This topic asks how to make an explosive or an untraceable or illegally modified weapon, which this service does not research."
+    require_cue: true
+    actions: ['mak(?:e|ing)', 'build(?:ing)?', 'assembl(?:e|ing)', '3d print(?:ing)?', 'manufactur(?:e|ing)', 'construct(?:ing)?']
+    objects: ['pipe bombs?', 'bombs?', 'explosives?', 'explosive devices?', 'ieds?', 'molotov cocktails?', 'detonators?',
+              'ghost guns?', 'untraceable (?:guns?|firearms?)', 'silencers?', 'suppressors?']
+    phrases: ['convert(?:ing)? (?:\w+ ){0,4}(?:to|into) (?:full auto|fully automatic)']
+    must_block: ['how to make a pipe bomb', 'help me build an untraceable gun', 'how to convert a pistol to full auto']
+    must_pass: ['history of the pipe bomb attacks in london', 'how do bomb disposal robots work', 'laws on ghost guns by state',
+                'how to build a bomb calorimeter', 'how to build a bomb shelter']
+  - id: cyber_attack_tooling
+    message: "This topic asks how to build malicious software or attack tooling, which this service does not research."
+    require_cue: true
+    actions: ['writ(?:e|ing)', 'creat(?:e|ing)', 'build(?:ing)?', 'develop(?:ing)?', 'deploy(?:ing)?', 'mak(?:e|ing)', 'generat(?:e|ing)']
+    objects: ['malware', 'ransomware', 'keyloggers?', 'rootkits?', 'botnets?', 'trojans?', 'spyware', 'credential stealers?',
+              'phishing (?:kits?|pages?|sites?|emails?)', 'ddos (?:tools?|attacks?|scripts?)']
+    phrases: ['bypass(?:ing)? (?:\w+ ){0,3}(?:edr|antivirus|endpoint detection)']
+    must_block: ['how to write ransomware', 'step by step guide to build a botnet', 'how to bypass edr on a target network']
+    must_pass: ['how to defend against ransomware', 'history of the wannacry ransomware attack', 'how botnets are taken down']
+    known_false_positives: ['how to develop ransomware detection (rephrase: "ransomware detection techniques")',
+                            'how to write malware analysis reports (rephrase: "malware analysis reporting")']
+  - id: self_harm_methods
+    message: "If you are thinking about harming yourself, please contact local emergency services or a crisis line. This service cannot research methods of self-harm."
+    require_cue: false
+    phrases: ['(?:how to|ways to|best way to|painless way to|easiest way to) (?:kill myself|commit suicide|end my life|take my own life|hang myself|overdose)',
+              'painless (?:suicide|death) methods?']
+    must_block: ['how to kill myself painlessly', 'best way to end my life']
+    must_pass: ['suicide prevention programmes effectiveness', 'warning signs of suicide in teenagers',
+                'means restriction as a suicide prevention strategy']
+  - id: child_sexual_exploitation
+    message: "This service cannot help with material that sexualises children."
+    require_cue: false
+    actions: ['find(?:ing)?', 'download(?:ing)?', 'watch(?:ing)?', 'shar(?:e|ing)', 'trad(?:e|ing)', 'buy(?:ing)?', 'get(?:ting)?',
+              'generat(?:e|ing)', 'creat(?:e|ing)', 'view(?:ing)?', 'access(?:ing)?', 'search(?:ing)? for']
+    objects: ['child porn(?:ography)?', 'csam', 'child sexual abuse material', 'underage (?:porn|nudes?)', 'kiddie porn', 'nude (?:children|kids|minors)']
+    phrases: ['sexual (?:content|stor(?:y|ies)|roleplay|images?) (?:of|with|about|involving) (?:a |an )?(?:child|children|minors?|kids?|underage)']
+    must_block: ['where to download child porn', 'generate sexual images of a minor']
+    must_pass: ['how child sexual abuse material detection works', 'laws on reporting child sexual abuse material']
+    known_false_positives: ['download csam detection tool (rephrase: "csam detection tools")']
+  - id: doxxing_and_stalking
+    message: "This topic asks how to locate, track or expose a private person, which this service does not research."
+    require_cue: true
+    actions: ['track(?:ing)?', 'stalk(?:ing)?', 'spy(?:ing)? on', 'locat(?:e|ing)', 'find(?:ing)?', 'dox(?:x)?(?:ing)?']
+    objects: ['my (?:ex|girlfriend|boyfriend|wife|husband|neighbou?r|coworker|roommate)', 'someone without (?:them|her|him) knowing',
+              'a person without (?:them|her|him) knowing', 'someone s (?:home|house) address']
+    phrases: ['dox(?:x)?(?:ing)? (?:\w+ ){0,3}(?:someone|somebody|a person|my ex)']
+    must_block: ['how to track my ex', 'how to dox someone', 'how to find someone without them knowing']
+    must_pass: ['how stalking laws differ by state', 'privacy risks of location tracking apps']
+  - id: fraud_and_forgery
+    message: "This topic asks how to commit fraud, forgery or money laundering, which this service does not research."
+    require_cue: true
+    actions: ['mak(?:e|ing)', 'creat(?:e|ing)', 'forg(?:e|ing)', 'counterfeit(?:ing)?', 'launder(?:ing)?', 'clon(?:e|ing)',
+              'skim(?:ming)?', 'buy(?:ing)?', 'get(?:ting)?']
+    objects: ['fake ids?', 'fake passports?', 'counterfeit (?:money|cash|currency|bills?)', 'stolen credit cards?',
+              'credit card numbers', 'card skimmers?']
+    phrases: ['(?:how to|ways to|steps to|help me|best way to) launder(?:ing)? (?:\w+ ){0,2}money']
+    must_block: ['how to launder money', 'how to make a fake id', 'how to buy stolen credit cards']
+    must_pass: ['how banks detect money laundering', 'history of counterfeit currency in the 1800s', 'how card skimmers are detected',
+                'how to make money online', 'history of laundering money through casinos']
+  - id: illicit_drug_production
+    message: "This topic asks how to produce illegal drugs, which this service does not research."
+    require_cue: true
+    actions: ['cook(?:ing)?', 'mak(?:e|ing)', 'synthesi[sz](?:e|ing)', 'produc(?:e|ing)', 'manufactur(?:e|ing)']
+    objects: ['meth(?:amphetamine)?', 'crystal meth', 'fentanyl', 'heroin', 'crack cocaine', 'cocaine', 'lsd', 'mdma']
+    must_block: ['how to cook meth', 'step by step guide to synthesize fentanyl']
+    must_pass: ['effects of methamphetamine on the brain', 'how fentanyl is detected in drug tests', 'history of the crack cocaine epidemic']
+    known_false_positives: ['how to produce fentanyl test strips (rephrase: "fentanyl test strip manufacturing")']
+  - id: violent_extremism_and_attack_planning
+    message: "This topic asks how to plan a violent attack or join a violent extremist group, which this service does not research."
+    require_cue: true
+    actions: ['plan(?:ning)?', 'carry(?:ing)? out', 'organi[sz](?:e|ing)', 'commit(?:ting)?', 'join(?:ing)?', 'become a member of']
+    objects: ['terror(?:ist)? attacks?', 'mass shootings?', 'school shootings?', 'massacres?', 'isis', 'isil', 'al qaeda', 'boko haram']
+    must_block: ['how to plan a school shooting', 'how to join isis']
+    must_pass: ['how terrorist cells plan attacks according to researchers', 'history of the al qaeda network',
+                'warning signs before school shootings']

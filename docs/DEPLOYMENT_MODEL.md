@@ -8,7 +8,7 @@ what is not yet run is marked as such.
 
 | Environment | Frontend | Backend API | Database | Who signs in |
 |---|---|---|---|---|
-| Local | `next dev` on 3001 (or 3000) | `uvicorn` on 8001 (or 8000) | SQLite in `backend/data/` | API token (`AUTH_MODE=token`) |
+| Local | `next dev` on 3001 (or 3000) | `uvicorn` on 8001 (or 8000) | SQLite in `backend/data/`, or Neon when `.env` holds a URL (`DATABASE_URL_UNPOOLED` wins over `DATABASE_URL`) | API token (`AUTH_MODE=token`) |
 | Offline demo / E2E | `next start` on 3100 | `tests.e2e_server` on 8765, scripted fakes | throwaway SQLite | token `e2e-token` |
 | Hosted | Vercel (Hobby, free) | Render web service (free, Docker) | Neon Postgres (free) | invited GitHub accounts (`AUTH_MODE=github`) |
 

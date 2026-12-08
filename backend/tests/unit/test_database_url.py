@@ -35,3 +35,22 @@ def test_settings_normalise_database_url() -> None:
     assert settings.database_url.startswith("postgresql+asyncpg://") and "ssl=require" in settings.database_url
     assert not settings.is_sqlite
     assert settings.checkpoint_dsn.startswith("postgresql://") and "sslmode=require" in settings.checkpoint_dsn
+
+
+def test_the_direct_neon_url_wins_over_the_pooled_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`neon init` writes both; the pooled host (-pooler) breaks asyncpg's prepared statements."""
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@ep-x-pooler.neon.tech/db?sslmode=require")
+    monkeypatch.setenv("DATABASE_URL_UNPOOLED", "postgresql://u:p@ep-x.neon.tech/db?sslmode=require")
+    assert "-pooler" not in Settings(_env_file=None).database_url  # type: ignore[call-arg]
+
+
+def test_database_url_alone_still_works(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DATABASE_URL_UNPOOLED", raising=False)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@db/app")
+    assert Settings(_env_file=None).database_url == "postgresql+asyncpg://u:p@db/app"  # type: ignore[call-arg]
+
+
+def test_no_url_means_local_sqlite(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DATABASE_URL_UNPOOLED", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    assert Settings(_env_file=None).is_sqlite  # type: ignore[call-arg]

@@ -45,3 +45,4 @@ next-env.d.ts
 
 docs/reference/sample_deployment_model.txt
 docs/reference/sample_risk_register.txt
+.neon

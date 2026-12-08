@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from research_team.core.domains import normalise_list
@@ -45,6 +45,7 @@ class Settings(BaseSettings):
         env_file=(REPO_ROOT / ".env", ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,  # Settings(database_url=...) in code and tests, despite the env aliases below
     )
 
     # --- App ---
@@ -76,7 +77,12 @@ class Settings(BaseSettings):
     max_concurrent_runs: int = 3
 
     # --- Persistence (NFR-13) ---
-    database_url: str = f"sqlite+aiosqlite:///{REPO_ROOT / 'backend' / 'data' / 'research.db'}"
+    # Neon's CLI writes both a pooled DATABASE_URL and a direct DATABASE_URL_UNPOOLED. asyncpg and the LangGraph
+    # checkpointer need the direct one, so it wins when present. Unset = local SQLite.
+    database_url: str = Field(
+        default=f"sqlite+aiosqlite:///{REPO_ROOT / 'backend' / 'data' / 'research.db'}",
+        validation_alias=AliasChoices("DATABASE_URL_UNPOOLED", "DATABASE_URL"),
+    )
 
     # --- LLM gateway (FR-15, NFR-04) ---
     llm_provider_order: Annotated[list[ProviderName], CsvList] = Field(

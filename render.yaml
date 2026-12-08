@@ -1,0 +1,50 @@
+# Render Blueprint: the backend API on Render's free plan, data in Neon Postgres (free), frontend on Vercel.
+# Setup and rollback: docs/DEPLOYMENT_MODEL.md. Secrets are entered in the Render dashboard (sync: false) and
+# never committed. The free plan sleeps after 15 idle minutes; the first request after that waits for a cold start.
+services:
+  - type: web
+    name: choruslab-api
+    runtime: docker
+    plan: free
+    region: oregon  # pick the region nearest your Neon project (Neon: us-west-2 pairs with oregon)
+    branch: main
+    autoDeploy: true
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: INFO
+      # Neon "direct" connection string, as Neon prints it (postgresql://...?sslmode=require). Not the -pooler host.
+      - key: DATABASE_URL
+        sync: false
+      # Same value as BACKEND_PROXY_TOKEN on Vercel. API_TOKENS stays unset: only the sign-in server calls the API.
+      - key: PROXY_TOKENS
+        sync: false
+      - key: LLM_PROVIDER_ORDER
+        value: openai,anthropic,gemini  # a provider without a key is skipped
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GOOGLE_GEMINI_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: LANGFUSE_PUBLIC_KEY
+        sync: false
+      - key: LANGFUSE_SECRET_KEY
+        sync: false
+      # Render's proxy appends the real client address, so per-address throttles see attackers, not the proxy.
+      - key: TRUST_FORWARDED_FOR
+        value: "true"
+      - key: MAX_USER_DAILY_COST_USD
+        value: "2"
+      - key: MAX_CONCURRENT_RUNS
+        value: "2"
+      - key: MAX_DAILY_COST_USD
+        value: "25"
+      - key: MAX_MONTHLY_COST_USD
+        value: "300"

@@ -8,11 +8,10 @@ from typing import Any
 
 import httpx
 from alembic import command
-from alembic.config import Config
 from pydantic import SecretStr
 
 from research_team.api.security import token_fingerprint
-from research_team.persistence.migrations import BACKEND_DIR
+from research_team.persistence.migrations import alembic_config
 from tests.api.conftest import TOKEN, ApiFactory
 
 TOPIC = {"topic": "Compare vector databases for a startup"}
@@ -141,16 +140,13 @@ def _columns(path: str, table: str) -> set[str]:
 
 def test_the_users_migration_upgrades_and_downgrades(tmp_path: Any) -> None:
     path = f"{tmp_path}/migrate.db"
-    config = Config(str(BACKEND_DIR / "alembic.ini"))
-    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
-    config.set_main_option("sqlalchemy.url", f"sqlite+aiosqlite:///{path}")
-    config.attributes["skip_logging"] = True
+    config = alembic_config(f"sqlite+aiosqlite:///{path}")
 
     command.upgrade(config, "head")
     assert {"id", "login", "created_at", "last_seen_at"} <= _columns(path, "users")
     assert "user_id" in _columns(path, "runs")
 
-    command.downgrade(config, "c4a8d2e61f33")
+    command.downgrade(config, "c4a8d2e61f33")  # also undoes the later Postgres-only JSONB retype (a no-op here)
     assert _columns(path, "users") == set()
     assert "user_id" not in _columns(path, "runs")
     assert "allow_domains" in _columns(path, "runs")  # the previous migration's work is intact

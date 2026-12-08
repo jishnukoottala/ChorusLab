@@ -4,7 +4,8 @@ import asyncio
 import json
 
 import httpx
-from sqlalchemy import create_engine
+from pydantic import SecretStr
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from research_team.llm.base import ProviderError, ProviderErrorKind
 from tests.agent_fakes import research_llm
@@ -23,6 +24,13 @@ async def test_health_and_readiness(make_api: ApiFactory) -> None:
     assert (await anonymous.get("/healthz")).json() == {"status": "ok"}
     ready = (await anonymous.get("/readyz")).json()
     assert ready["ready"] is True and ready["checks"]["llm_providers"] == ["openai"]
+
+
+async def test_a_deployment_with_only_proxy_tokens_is_ready(make_api: ApiFactory) -> None:
+    """Hosted with GitHub sign-in, API_TOKENS may be empty: the sign-in server's proxy token is enough."""
+    api = await make_api(api_tokens=[], proxy_tokens=[SecretStr("proxy-only-token")])
+    ready = (await api.client_for().get("/readyz")).json()
+    assert ready["ready"] is True and ready["checks"]["api_tokens_configured"] is True
 
 
 async def test_auth_is_required_and_fails_closed(make_api: ApiFactory) -> None:
@@ -161,10 +169,10 @@ async def test_migrations_match_models(make_api: ApiFactory) -> None:
     from research_team.persistence.models import Base
 
     api = await make_api()
-    engine = create_engine(api.database_url.replace("+aiosqlite", ""))
-    with engine.connect() as connection:
-        diff = compare_metadata(MigrationContext.configure(connection), Base.metadata)
-    engine.dispose()
+    engine = create_async_engine(api.database_url)  # SQLite here, PostgreSQL in CI's postgres job
+    async with engine.connect() as connection:
+        diff = await connection.run_sync(lambda sync: compare_metadata(MigrationContext.configure(sync), Base.metadata))
+    await engine.dispose()
     assert diff == [], f"models and migrations drifted: {diff}"
 
 

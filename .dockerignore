@@ -1,0 +1,23 @@
+# Build context is the repository root (backend/Dockerfile). Keep secrets and bulky local state out of it.
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.github
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/node_modules
+frontend
+backend/data
+backend/tests
+eval
+docs
+scripts
+.vscode
+.claude
+**/*.db
+**/*.db-*

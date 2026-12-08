@@ -27,8 +27,9 @@ logger = logging.getLogger("research_team.access")
 def create_app(settings: Settings | None = None, overrides: ContainerOverrides | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
-    if not settings.api_tokens:
-        logging.getLogger(__name__).error("API_TOKENS is empty: every /api request will be rejected (fail closed)")
+    if not settings.api_tokens and not settings.proxy_tokens:
+        logging.getLogger(__name__).error(
+            "API_TOKENS and PROXY_TOKENS are empty: every /api request will be rejected (fail closed)")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

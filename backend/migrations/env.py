@@ -9,7 +9,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from research_team.config import get_settings
+from research_team.config import get_settings, sqlalchemy_database_url
 from research_team.persistence.models import Base
 
 config = context.config
@@ -18,8 +18,9 @@ if config.config_file_name is not None and not config.attributes.get("skip_loggi
 
 # Tests (or ops) may inject a URL programmatically; otherwise use DATABASE_URL.
 if not config.get_main_option("sqlalchemy.url"):
-    config.set_main_option("sqlalchemy.url", get_settings().database_url)
-url = config.get_main_option("sqlalchemy.url") or ""
+    config.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
+url = sqlalchemy_database_url(config.get_main_option("sqlalchemy.url") or "")
+config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))  # ConfigParser escaping (passwords may hold %)
 if url.startswith("sqlite") and "///" in url:
     Path(url.split("///", 1)[1]).parent.mkdir(parents=True, exist_ok=True)
 

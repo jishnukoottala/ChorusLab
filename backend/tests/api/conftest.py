@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,7 +20,10 @@ from research_team.observability.tracing import NoopTracer
 from research_team.tools.fetch import PageFetcher
 from tests.agent_fakes import FakeFetcher, FakeSearch, research_llm
 from tests.fakes import PRICING, FakeProvider
-from tests.migrations_util import migrate
+from tests.migrations_util import migrate, reset
+
+# Opt-in: run the API tests against a real PostgreSQL (CI's postgres job). Each test starts from an empty schema.
+POSTGRES_URL = os.environ.get("TEST_DATABASE_URL")
 
 TOKEN = "test-token-123"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -58,8 +62,12 @@ async def make_api(tmp_path: Path) -> AsyncIterator[ApiFactory]:
     stacks: list[Any] = []
 
     async def factory(*, fetcher: PageFetcher | None = None, **settings_overrides: Any) -> Api:
-        database_url = f"sqlite+aiosqlite:///{tmp_path}/api-{len(stacks)}.db"
-        await asyncio.to_thread(migrate, database_url)
+        if POSTGRES_URL:  # stacks within one test share the database; the first one starts it empty
+            database_url = POSTGRES_URL
+            await asyncio.to_thread(reset if not stacks else migrate, database_url)
+        else:
+            database_url = f"sqlite+aiosqlite:///{tmp_path}/api-{len(stacks)}.db"
+            await asyncio.to_thread(migrate, database_url)
         settings = Settings(
             _env_file=None,  # type: ignore[call-arg]
             **{

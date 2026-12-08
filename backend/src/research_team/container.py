@@ -87,8 +87,7 @@ async def open_checkpointer(settings: Settings) -> AsyncIterator[Checkpointer]:
     else:
         from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
-        dsn = settings.database_url.replace("postgresql+asyncpg://", "postgresql://")
-        async with AsyncPostgresSaver.from_conn_string(dsn) as saver:
+        async with AsyncPostgresSaver.from_conn_string(settings.checkpoint_dsn) as saver:
             await saver.setup()
             yield saver
 

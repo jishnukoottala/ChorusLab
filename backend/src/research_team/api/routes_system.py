@@ -30,7 +30,7 @@ async def readyz(response: Response, c: Container = Depends(container)) -> dict[
         "database": database,
         "llm_providers": c.gateway.provider_names,
         "search_configured": c.search_configured,
-        "api_tokens_configured": bool(c.settings.api_tokens),
+        "api_tokens_configured": bool(c.settings.api_tokens or c.settings.proxy_tokens),
     }
     ready = database and bool(c.gateway.provider_names) and c.search_configured and checks["api_tokens_configured"]
     if not ready:

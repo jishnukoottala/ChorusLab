@@ -22,6 +22,7 @@ Do NOT scan the repo or read whole docs to orient. Development spans many sessio
 |---|---|
 | API token, login, cookie, proxy | `docs/ARCHITECTURE.md` "Authentication", `docs/decisions/ADR-004-browser-authentication.md` |
 | Run locally, ports, env vars | `docs/PROGRESS.md` section 1, `.env.example`, `frontend/.env.example` |
+| Hosting, CI, deploy, rollback | `docs/DEPLOYMENT_MODEL.md`, `render.yaml`, `.github/workflows/ci.yml`, `backend/Dockerfile` |
 | Why LangGraph / graph vs single agent | ADR-001, ADR-003 |
 | LLM providers, failover, budgets | ADR-002, `docs/ARCHITECTURE.md` |
 | Quote / claim verification | ADR-005, `docs/EVALUATION.md` |
@@ -44,7 +45,7 @@ Refresh "Where the project stands" below whenever a session changes the state (s
 
 | Task | Command |
 |---|---|
-| Backend tests | `cd backend && uv run pytest -q` (627 pass + 4 xfail, about 15 s, no network, no cost) |
+| Backend tests | `cd backend && uv run pytest -q` (636 pass + 4 xfail, about 20 s, no network, no cost) |
 | Backend lint + types | `cd backend && uv run ruff check . && uv run mypy src` (both must be clean) |
 | Frontend checks | `cd frontend && npm run typecheck && npm run lint` |
 | Browser E2E + WCAG scan | `cd frontend && PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` (40 pass, about 2 min) |
@@ -54,6 +55,8 @@ Refresh "Where the project stands" below whenever a session changes the state (s
 | Offline demo stack (no keys, no cost) | `cd backend && uv run python -m tests.e2e_server --port 8765` (token `e2e-token`) |
 | Evaluation (costs real money) | `cd backend && uv run python -m research_team.evaluation run --max-cost 10 [--topics id --modes multi,single --reps N --judge-provider openai\|anthropic\|gemini]` |
 | Eval report | `... report <results.json>` |
+| API tests on Postgres (opt-in) | `cd backend && uv sync --extra postgres && TEST_DATABASE_URL=postgresql+asyncpg://... uv run pytest -q tests/api` (wipes that database) |
+| Deploy | Merge to `main`: Render and Vercel auto-deploy. Setup, secrets and rollback: `docs/DEPLOYMENT_MODEL.md` |
 
 Ports: an orphaned process holds 8000 on the owner's machine, so local dev uses **8001 (API) and 3001 (UI)**.
 The README still says 8000/3000, which is the default if nothing is in the way.
@@ -126,7 +129,7 @@ docs/           see "Read in this order"
   `lsof -nP -iTCP:8000,8001 -sTCP:LISTEN`, then `curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:<port>/api/auth/check`
   (204 = token fine, 401 = token wrong), then the same token POSTed to `http://localhost:3000/api/session`.
   Wrong-token spam from one address is throttled (HTTP 429), so stop retrying and wait a minute.
-- Run `alembic upgrade head` before the API starts. Any new column needs a migration (the latest is `d7e3a91b5c42`: the `users` table and `runs.user_id`).
+- Run `alembic upgrade head` before the API starts. Any new column needs a migration (the latest is `e2b6f0c9a417`: JSONB for the domain lists on Postgres; before it `d7e3a91b5c42`, the `users` table).
 - `.env` sets `LLM_PROVIDER_ORDER` explicitly. A provider missing from that list is never built, even if its key is set.
 - Planner ids are renormalised to `q1`, `q2`, ... so tests must not assume the model's ids.
 - The single-agent baseline has **no critic**. Never compare critic verdicts across modes or treat them as accuracy; use the
@@ -138,7 +141,9 @@ docs/           see "Read in this order"
 - Gemini 3 models "think": thinking tokens count against `maxOutputTokens` and are billed as output. The adapter adds
   2,048 headroom and counts them in `tokens_out`. Model availability varies by key: probe with a real call before changing defaults.
   The Gemini 3.x prices in `pricing.yaml` are unverified estimates.
-- No Docker, Postgres or Redis on the dev machine. Postgres paths are untested (T-42).
+- No Docker, Postgres or Redis on the dev machine. Postgres is exercised only by CI's `postgres` job (T-42).
+- `DATABASE_URL` may be any Postgres spelling (`postgres://`, `postgresql://`, with libpq `sslmode`): `config.py` turns it into the
+  asyncpg URL (`ssl=`, no `channel_binding`) and `settings.checkpoint_dsn` gives psycopg its form. Use Neon's direct host, not `-pooler`.
 - Playwright is configured with `reuseExistingServer`: servers left on 8765 (API) or 3100 (UI) from an earlier E2E run are
   reused, so they can serve STALE code. If something is already listening there (`lsof -nP -iTCP:8765,3100 -sTCP:LISTEN`;
   on the owner's machine the OS refused to let the agent kill such leftovers), run E2E on other ports:
@@ -166,7 +171,7 @@ docs/           see "Read in this order"
 **Done and tested offline:** backend (graph, agents, gateway with 3 providers, tools, API, persistence, SSE, resume,
 cancel, plan approval, aggregate spend ceilings, ellipsis-stitched quote grounding), frontend (login, dashboard, run page,
 plan review, report, claim verification, live trace, usage meters, provider dropdown, spend ceilings panel), single-agent
-baseline, evaluation harness, ADR-001..005, risk register, architecture and evaluation docs. 627 backend tests (+4 xfail),
+baseline, evaluation harness, ADR-001..005, risk register, architecture and evaluation docs. 636 backend tests (+4 xfail),
 40 browser tests including axe WCAG 2.2 AA scans, a security spec and a hostile-report spec.
 
 **Measured (full eval, OpenAI generator, independent Anthropic judge):** citation accuracy 0.96 in both modes (bar is
@@ -179,7 +184,8 @@ expectations met (12/12 vs 9/12) and abstaining on thin evidence. ADR-001's revi
 - Known gap pinned by a strict xfail: the fuzzy quote fallback tolerates a dropped negation in a plain quote (T-35).
 - Judge-versus-human agreement (T-36) needs a human to label rows.
 - No data retention (T-20), no dependency scan in CI (T-53).
-- No CI, Dockerfiles, deployment model or cost model document (deliverables 4 and 5 of the brief).
+- CI, the backend Dockerfile, `render.yaml` and `docs/DEPLOYMENT_MODEL.md` exist (2026-12-08) but CI has not run on GitHub yet,
+  the image has never been built (no Docker locally) and the Postgres path is first exercised by CI's `postgres` job.
 - Langfuse tracing is implemented but unverified (no keys, T-41). Postgres untested (T-42).
 
 ## Next steps, in priority order (functionality first)
@@ -201,8 +207,8 @@ concurrency cap, T-65 then T-66 (absolute score floor `SEARCH_MIN_SCORE`, start 
    dropped-negation gap and, ideally, an evaluation run with fewer searches per sub-question (the biggest cost lever in
    `docs/COST_MODEL.md`). Re-running the eval also measures T-45 and lets you re-extract `config/cost_profile.yaml`.
 3. **T-12 Resume E2E test**, **T-14 citation links in the report**, **T-39 record the resolved model snapshot per call**.
-4. **Deliverables still missing:** GitHub Actions CI (T-50), Dockerfiles + compose (T-51), `docs/DEPLOYMENT_MODEL.md` with a
-   concrete rollback (T-04). Then T-42 (Postgres), T-53 (dependency scan).
+4. **Deployment (Render + Neon + Vercel, owner decision 2026-12-08):** push and get CI green (T-50, T-42 via the `postgres`
+   job), then the first hosted deploy per `docs/DEPLOYMENT_MODEL.md` (T-51, T-04). Then T-53 (dependency scan).
 5. **Owner action, not code:** confirm the Tavily plan covers about 12,000 searches a month (43% of the bill).
 
 The full backlog with ids, dependencies and "done when" criteria is in `docs/PROGRESS.md` section 5.

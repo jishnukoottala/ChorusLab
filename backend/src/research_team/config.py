@@ -5,6 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -15,6 +16,28 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 ProviderName = Literal["openai", "anthropic", "gemini"]
 DEFAULT_PROVIDER_ORDER: tuple[ProviderName, ...] = ("openai", "anthropic", "gemini")
 CsvList = NoDecode  # marker: parse comma-separated env values ourselves (see _split_csv)
+
+_POSTGRES_SCHEMES = {"postgres", "postgresql", "postgresql+asyncpg", "postgresql+psycopg"}
+
+
+def _postgres_url(url: str, scheme: str, rename: dict[str, str], drop: frozenset[str]) -> str:
+    parts = urlsplit(url)
+    if parts.scheme not in _POSTGRES_SCHEMES:
+        return url  # SQLite and anything else pass through untouched
+    query = [(rename.get(key, key), value) for key, value in parse_qsl(parts.query) if key not in drop]
+    return urlunsplit((scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+
+
+def sqlalchemy_database_url(url: str) -> str:
+    """The URL SQLAlchemy and Alembic use. Accepts a standard Postgres URL as Neon or Render print it
+    (`postgresql://...?sslmode=require&channel_binding=require`): asyncpg takes `ssl`, not libpq's `sslmode`,
+    and rejects `channel_binding`."""
+    return _postgres_url(url, "postgresql+asyncpg", {"sslmode": "ssl"}, frozenset({"channel_binding"}))
+
+
+def psycopg_dsn(url: str) -> str:
+    """The libpq DSN for LangGraph's Postgres checkpointer (psycopg), from either URL form."""
+    return _postgres_url(url, "postgresql", {"ssl": "sslmode"}, frozenset())
 
 
 class Settings(BaseSettings):
@@ -136,9 +159,19 @@ class Settings(BaseSettings):
     def langfuse_enabled(self) -> bool:
         return bool(self.langfuse_public_key and self.langfuse_secret_key)
 
+    @field_validator("database_url")
+    @classmethod
+    def _driver_url(cls, value: str) -> str:
+        return sqlalchemy_database_url(value)
+
     @property
     def is_sqlite(self) -> bool:
         return self.database_url.startswith("sqlite")
+
+    @property
+    def checkpoint_dsn(self) -> str:
+        """Connection string for the Postgres checkpointer (psycopg, libpq parameters)."""
+        return psycopg_dsn(self.database_url)
 
 
 @lru_cache

@@ -91,8 +91,13 @@ sequenceDiagram
 > `github` (for the hosted app): invite-only GitHub OAuth. The Next.js server checks every verified email and the
 > username against `ALLOWED_GITHUB_EMAILS`, then keeps an HMAC-signed session (`SESSION_SECRET`, 8 hours) in the same
 > httpOnly cookie. It calls the backend with `BACKEND_PROXY_TOKEN` (listed in the backend's `PROXY_TOKENS`) plus
-> `X-ChorusLab-User: gh:<github id>`. The backend trusts that header only alongside a proxy token, owns runs per person
-> (a fingerprint of the id), and applies `MAX_USER_DAILY_COST_USD` per person. Code: `frontend/src/lib/session.ts`,
+> `X-ChorusLab-User: gh:<github id>` and, for display, `X-ChorusLab-Login: <username>`. The backend trusts those headers
+> only alongside a proxy token (`require_token` returns a `Caller`: owner fingerprint, user id, login). Creating a run
+> upserts the person's `users` row (id, login, created and last-seen times) and files the run under `runs.user_id`.
+> Every run route, the run list and `MAX_USER_DAILY_COST_USD` use one rule (`_mine` in `persistence/repository.py`): a
+> signed-in person sees runs with their user id, plus their runs from before the `users` table (user_id NULL, matched
+> by the fingerprint of their id); a token caller sees only token runs with its own fingerprint. Anything else is 404.
+> Access never depends on the login, which can change on GitHub. Code: `frontend/src/lib/session.ts`,
 > `frontend/src/app/api/auth/github/`, `backend/src/research_team/api/security.py`.
 
 - **What it is.** A shared secret that *you* generate; there are no accounts or sign-up. It lives in

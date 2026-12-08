@@ -24,8 +24,20 @@ class Base(DeclarativeBase):
     pass
 
 
+class UserRecord(Base):
+    """A person signed in through the frontend (GitHub). Token callers (API_TOKENS) have no row here."""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # stable provider id, e.g. "gh:12345"
+    login: Mapped[str | None] = mapped_column(String(39), nullable=True)  # display name; may change on GitHub
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class RunRecord(Base):
     __tablename__ = "runs"
+    __table_args__ = (Index("ix_runs_user_id_created_at", "user_id", "created_at"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     topic: Mapped[str] = mapped_column(Text)
@@ -34,7 +46,10 @@ class RunRecord(Base):
     allow_domains: Mapped[list[str]] = mapped_column(PortableJSON, default=list)  # empty = any site (ADR-007)
     block_domains: Mapped[list[str]] = mapped_column(PortableJSON, default=list)
     status: Mapped[str] = mapped_column(String(32), index=True)
-    owner: Mapped[str] = mapped_column(String(16), index=True)  # API-token fingerprint
+    owner: Mapped[str] = mapped_column(String(16), index=True)  # caller fingerprint (token, or signed-in person)
+    # The signed-in person who started the run; None for token callers and for runs created before users existed.
+    user_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("users.id", name="fk_runs_user_id_users"), nullable=True)
     require_plan_approval: Mapped[bool] = mapped_column(default=False)
     limits: Mapped[dict[str, Any]] = mapped_column(PortableJSON)
     plan: Mapped[dict[str, Any] | None] = mapped_column(PortableJSON, nullable=True)

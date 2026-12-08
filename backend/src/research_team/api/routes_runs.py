@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, s
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
 from research_team.api.schemas import ApprovePlanIn, CreateRunIn, LimitsIn, RunDetailOut, RunListOut, RunOut
-from research_team.api.security import limit_run_creation, require_token, screened
+from research_team.api.security import Caller, limit_run_creation, require_token, screened
 from research_team.container import Container
 from research_team.core.budget import RunLimits
 from research_team.core.domains import DomainPolicy
@@ -33,10 +33,11 @@ def tighten[N: (int, float)](requested: N | None, cap: N) -> N:
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED, response_model=RunOut)
 async def create_run(
-    body: CreateRunIn, request: Request, owner: str = Depends(limit_run_creation), c: Container = Depends(container)
+    body: CreateRunIn, request: Request, caller: Caller = Depends(limit_run_creation),
+    c: Container = Depends(container),
 ) -> RunOut:
     s, req = c.settings, body.limits or LimitsIn()
-    topic = screened(request, owner, lambda: c.gate.screen_topic(body.topic))  # before any run exists (ADR-006)
+    topic = screened(request, caller.owner, lambda: c.gate.screen_topic(body.topic))  # before any run exists (ADR-006)
     if body.llm_provider is not None and body.llm_provider not in c.gateway.provider_names:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -53,7 +54,7 @@ async def create_run(
     )
     run = await c.service.start(RunRequest(
         topic=topic, mode=body.mode, require_plan_approval=body.require_plan_approval,
-        limits=limits, owner=owner, llm_provider=body.llm_provider,
+        limits=limits, owner=caller.owner, user_id=caller.user_id, login=caller.login, llm_provider=body.llm_provider,
         allow_domains=tuple(body.allow_domains), block_domains=tuple(body.block_domains),
     ))
     return RunOut.of(run)
@@ -62,19 +63,19 @@ async def create_run(
 @router.get("", response_model=RunListOut)
 async def list_runs(
     limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
-    owner: str = Depends(require_token), c: Container = Depends(container),
+    caller: Caller = Depends(require_token), c: Container = Depends(container),
 ) -> RunListOut:
-    rows, total = await c.repository.list(limit, offset, owner=owner)
+    rows, total = await c.repository.list(limit, offset, owner=caller.owner, user_id=caller.user_id)
     return RunListOut(items=[RunOut.of(r) for r in rows], total=total, limit=limit, offset=offset)
 
 
 async def owned_run(
-    run_id: str, owner: str = Depends(require_token), c: Container = Depends(container)
+    run_id: str, caller: Caller = Depends(require_token), c: Container = Depends(container)
 ) -> RunRecord:
-    """The run, if it belongs to the calling token (T-44). Someone else's run and a missing run are both 404, so
-    run ids cannot be probed for existence."""
-    run = await c.repository.get(run_id)
-    if run is None or run.owner != owner:
+    """The run, if the caller may see it (T-44): the signed-in person who started it, or the token that did.
+    Someone else's run and a missing run are both 404, so run ids cannot be probed for existence."""
+    run = await c.repository.get_owned(run_id, caller.owner, caller.user_id)
+    if run is None:
         raise RunNotFoundError(run_id)
     return run
 

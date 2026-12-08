@@ -7,15 +7,30 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import event, func, select, text, update
+from sqlalchemy import ColumnElement, and_, event, func, or_, select, text, update
 from sqlalchemy.engine.interfaces import DBAPIConnection
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import ConnectionPoolEntry
 
 from research_team.core.context import TraceEvent
-from research_team.persistence.models import RunEventRecord, RunRecord
+from research_team.persistence.models import RunEventRecord, RunRecord, UserRecord
 
 ACTIVE_STATUSES = ("pending", "running")
+
+
+def _mine(owner: str | None, user_id: str | None) -> list[ColumnElement[bool]]:
+    """Which runs a caller may see: the one ownership rule for listing, reading and spend (T-44).
+
+    A signed-in person sees the runs recorded under their user id, plus their runs from before the users table
+    existed (user_id NULL, matched by their owner fingerprint). A token caller sees only token runs with its own
+    fingerprint, never a signed-in person's. Neither given means everyone's (internal use only).
+    """
+    if user_id is not None:
+        return [or_(RunRecord.user_id == user_id, and_(RunRecord.user_id.is_(None), RunRecord.owner == owner))]
+    if owner is not None:
+        return [RunRecord.owner == owner, RunRecord.user_id.is_(None)]
+    return []
 
 
 def create_engine(database_url: str) -> AsyncEngine:
@@ -51,13 +66,42 @@ class RunRepository:
             session.add(run)
         return run
 
+    async def touch_user(self, user_id: str, login: str | None) -> None:
+        """Record that a signed-in person is active: create their row, or refresh their login and last-seen time."""
+        now = datetime.now(UTC)
+        for attempt in range(2):  # a concurrent first insert from another process loses the race once, then updates
+            try:
+                async with self._sessions.begin() as session:
+                    user = await session.get(UserRecord, user_id)
+                    if user is None:
+                        session.add(UserRecord(id=user_id, login=login, created_at=now, last_seen_at=now))
+                    else:
+                        user.last_seen_at = now
+                        if login is not None:
+                            user.login = login
+                return
+            except IntegrityError:
+                if attempt:
+                    raise
+
+    async def get_user(self, user_id: str) -> UserRecord | None:
+        async with self._sessions() as session:
+            return await session.get(UserRecord, user_id)
+
     async def get(self, run_id: str) -> RunRecord | None:
         async with self._sessions() as session:
             return await session.get(RunRecord, run_id)
 
-    async def list(self, limit: int, offset: int, owner: str | None = None) -> tuple[Sequence[RunRecord], int]:
-        """Newest first. `owner` restricts to one API token's runs (T-44); None means everyone's (internal use)."""
-        mine = [RunRecord.owner == owner] if owner is not None else []
+    async def get_owned(self, run_id: str, owner: str, user_id: str | None) -> RunRecord | None:
+        """The run, only if this caller may see it (same rule as `list`)."""
+        async with self._sessions() as session:
+            return await session.scalar(select(RunRecord).where(RunRecord.id == run_id, *_mine(owner, user_id)))
+
+    async def list(
+        self, limit: int, offset: int, owner: str | None = None, user_id: str | None = None
+    ) -> tuple[Sequence[RunRecord], int]:
+        """Newest first, restricted to what the caller may see (see `_mine`); no caller means everyone's."""
+        mine = _mine(owner, user_id)
         async with self._sessions() as session:
             total = await session.scalar(select(func.count()).select_from(RunRecord).where(*mine)) or 0
             rows = await session.scalars(
@@ -96,13 +140,14 @@ class RunRepository:
                 select(func.max(RunEventRecord.seq)).where(RunEventRecord.run_id == run_id))
             return int(value or 0)
 
-    async def committed_cost(self, since: datetime, owner: str | None = None) -> float:
-        """Spend to count against an aggregate ceiling (T-19), or against one owner's ceiling when `owner` is given.
+    async def committed_cost(self, since: datetime, owner: str | None = None, user_id: str | None = None) -> float:
+        """Spend to count against an aggregate ceiling (T-19), or against one caller's ceiling when given (the runs
+        that caller may see, so a signed-in person is counted by user id).
 
         Finished runs created since `since` count at their actual cost. Runs still in flight count at their
         per-run cap (their real cost is only written when they end), whatever their age.
         """
-        mine = [RunRecord.owner == owner] if owner is not None else []
+        mine = _mine(owner, user_id)
         async with self._sessions() as session:
             finished = await session.scalar(
                 select(func.coalesce(func.sum(RunRecord.cost_usd), 0.0)).where(

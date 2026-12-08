@@ -8,6 +8,7 @@ import logging
 import math
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -19,8 +20,20 @@ _bearer = HTTPBearer(auto_error=False)
 logger = logging.getLogger("research_team.security")
 
 USER_HEADER = "x-choruslab-user"
+LOGIN_HEADER = "x-choruslab-login"
 # What the Next.js server sends for a GitHub sign-in: the numeric GitHub account id (stable across renames).
 _USER_ID = re.compile(r"^gh:[0-9]{1,20}$")
+_LOGIN = re.compile(r"^[A-Za-z0-9-]{1,39}$")  # GitHub's username alphabet and length
+
+
+@dataclass(frozen=True)
+class Caller:
+    """Who is calling. `owner` (a fingerprint) keys rate limits and token-mode ownership; a signed-in person also has
+    `user_id`, which is what their runs are filed under. `login` is display-only and never used to decide access."""
+
+    owner: str
+    user_id: str | None = None
+    login: str | None = None
 
 
 def token_fingerprint(token: str) -> str:
@@ -48,7 +61,7 @@ def client_address(request: Request) -> str:
 
 async def require_token(
     request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(_bearer)
-) -> str:
+) -> Caller:
     """Validate the bearer token (constant-time, fail closed) and apply the request rate limit.
 
     Wrong tokens are throttled per client address (T-17). The lockout is checked BEFORE the token is compared:
@@ -74,21 +87,22 @@ async def require_token(
         user = request.headers.get(USER_HEADER, "")
         if not _USER_ID.fullmatch(user):
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="signed-in user missing")
-        fingerprint = token_fingerprint(f"user:{user}")
-    else:
-        fingerprint = token_fingerprint(presented.decode())
+        login = request.headers.get(LOGIN_HEADER, "")  # optional and cosmetic: a malformed one is just dropped
+        caller = Caller(token_fingerprint(f"user:{user}"), user, login if _LOGIN.fullmatch(login) else None)
+    else:  # an ordinary token: any user or login header is ignored, only the sign-in server may name a person
+        caller = Caller(token_fingerprint(presented.decode()))
     limiter: KeyedRateLimiter = request.app.state.request_limiter
-    if (wait := limiter.try_acquire(fingerprint)) > 0:
+    if (wait := limiter.try_acquire(caller.owner)) > 0:
         raise _rate_limited(wait, "request")
-    return fingerprint
+    return caller
 
 
-async def limit_run_creation(request: Request, owner: str = Depends(require_token)) -> str:
+async def limit_run_creation(request: Request, caller: Caller = Depends(require_token)) -> Caller:
     """Stricter budget for the expensive endpoint (it spends LLM + search money)."""
     limiter: KeyedRateLimiter = request.app.state.run_limiter
-    if (wait := limiter.try_acquire(owner)) > 0:
+    if (wait := limiter.try_acquire(caller.owner)) > 0:
         raise _rate_limited(wait, "run creation")
-    return owner
+    return caller
 
 
 def screened[T](request: Request, owner: str, screen: Callable[[], T]) -> T:

@@ -44,10 +44,10 @@ Refresh "Where the project stands" below whenever a session changes the state (s
 
 | Task | Command |
 |---|---|
-| Backend tests | `cd backend && uv run pytest -q` (194 pass + 1 documented xfail, about 10 s, no network, no cost) |
+| Backend tests | `cd backend && uv run pytest -q` (627 pass + 4 xfail, about 15 s, no network, no cost) |
 | Backend lint + types | `cd backend && uv run ruff check . && uv run mypy src` (both must be clean) |
 | Frontend checks | `cd frontend && npm run typecheck && npm run lint` |
-| Browser E2E + WCAG scan | `cd frontend && PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` (31 pass, about 2 min) |
+| Browser E2E + WCAG scan | `cd frontend && PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` (40 pass, about 2 min) |
 | Migrate DB | `cd backend && uv run alembic upgrade head` (**before** first start, or startup fails with `no such table`) |
 | Run API | `cd backend && uv run uvicorn research_team.api.app:create_app --factory --port 8001` |
 | Run UI | `cd frontend && BACKEND_URL=http://127.0.0.1:8001 npm run dev -- --port 3001` |
@@ -126,7 +126,7 @@ docs/           see "Read in this order"
   `lsof -nP -iTCP:8000,8001 -sTCP:LISTEN`, then `curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:<port>/api/auth/check`
   (204 = token fine, 401 = token wrong), then the same token POSTed to `http://localhost:3000/api/session`.
   Wrong-token spam from one address is throttled (HTTP 429), so stop retrying and wait a minute.
-- Run `alembic upgrade head` before the API starts. Any new column needs a migration (the latest is `9b1f4c2a7d10`, `runs.llm_provider`).
+- Run `alembic upgrade head` before the API starts. Any new column needs a migration (the latest is `d7e3a91b5c42`: the `users` table and `runs.user_id`).
 - `.env` sets `LLM_PROVIDER_ORDER` explicitly. A provider missing from that list is never built, even if its key is set.
 - Planner ids are renormalised to `q1`, `q2`, ... so tests must not assume the model's ids.
 - The single-agent baseline has **no critic**. Never compare critic verdicts across modes or treat them as accuracy; use the
@@ -153,7 +153,9 @@ docs/           see "Read in this order"
   throttled per client address (a locked-out address is refused even with a valid token), and `/docs` is off in production.
   The E2E API runs with `TRUST_FORWARDED_FOR=true` and 5 failures a minute, so a browser test can present as its own address;
   never fail more than 4 logins a minute from the default address in a test. The owner is a token fingerprint, so
-  replacing a token hides its old runs. Pages render per request (CSP nonce): do not add a static page or an inline
+  replacing a token hides its old runs. A signed-in person's runs are filed under `runs.user_id` (`gh:<id>`); token
+  callers never see them and they never see token runs. The ownership rule lives only in `_mine` in `persistence/repository.py`:
+  change it there, and fetch a run for a caller with `get_owned`, not `get` plus a comparison. Pages render per request (CSP nonce): do not add a static page or an inline
   `<script>`/`<style>` without a nonce, and E2E records CSP violations.
 - Live and eval runs spend against the aggregate ceilings too. A full evaluation (about $4) is well inside the $25 daily default.
 - Tests for the quote matcher must use a long gap between fragments to exercise the stitched rules: a short gap is also
@@ -164,8 +166,8 @@ docs/           see "Read in this order"
 **Done and tested offline:** backend (graph, agents, gateway with 3 providers, tools, API, persistence, SSE, resume,
 cancel, plan approval, aggregate spend ceilings, ellipsis-stitched quote grounding), frontend (login, dashboard, run page,
 plan review, report, claim verification, live trace, usage meters, provider dropdown, spend ceilings panel), single-agent
-baseline, evaluation harness, ADR-001..005, risk register, architecture and evaluation docs. 194 backend tests (+1 xfail),
-31 browser tests including axe WCAG 2.2 AA scans, a security spec and a hostile-report spec.
+baseline, evaluation harness, ADR-001..005, risk register, architecture and evaluation docs. 627 backend tests (+4 xfail),
+40 browser tests including axe WCAG 2.2 AA scans, a security spec and a hostile-report spec.
 
 **Measured (full eval, OpenAI generator, independent Anthropic judge):** citation accuracy 0.96 in both modes (bar is
 0.85). Multi mode costs $0.151 and takes 54 s per run; single mode $0.064 and 30 s. Multi wins on verbatim quotes (100% vs 90%),

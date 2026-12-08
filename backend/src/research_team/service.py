@@ -57,10 +57,12 @@ class RunRequest:
     mode: Literal["multi", "single"]
     require_plan_approval: bool
     limits: RunLimits
-    owner: str
+    owner: str  # caller fingerprint
     llm_provider: str | None = None  # None = failover chain; a name pins every call to that provider
     allow_domains: tuple[str, ...] = ()  # validated, canonical; empty = any site
     block_domains: tuple[str, ...] = ()
+    user_id: str | None = None  # the signed-in person ("gh:<id>"); None for token callers
+    login: str | None = None  # their display login, stored on their users row
 
 @dataclass
 class _RunHandle:
@@ -104,12 +106,14 @@ class RunService:
         async with self._start_lock:
             self._ensure_capacity()
             await self._ensure_within_spend_ceilings(request.limits.max_cost_usd)
-            await self._ensure_within_user_ceiling(request.owner, request.limits.max_cost_usd)
+            await self._ensure_within_user_ceiling(request.owner, request.user_id, request.limits.max_cost_usd)
+            if request.user_id is not None:
+                await self._repo.touch_user(request.user_id, request.login)
             run = RunRecord(
                 id=str(uuid.uuid4()), topic=request.topic, mode=request.mode, status="pending",
                 llm_provider=request.llm_provider,
                 allow_domains=list(request.allow_domains), block_domains=list(request.block_domains),
-                owner=request.owner, require_plan_approval=request.require_plan_approval,
+                owner=request.owner, user_id=request.user_id, require_plan_approval=request.require_plan_approval,
                 limits=asdict(request.limits), steps=0, tokens_in=0, tokens_out=0, cost_usd=0.0,
             )
             await self._repo.create(run)
@@ -176,11 +180,11 @@ class RunService:
                 "or raise MAX_DAILY_COST_USD / MAX_MONTHLY_COST_USD."
             )
 
-    async def _ensure_within_user_ceiling(self, owner: str, run_cap_usd: float) -> None:
+    async def _ensure_within_user_ceiling(self, owner: str, user_id: str | None, run_cap_usd: float) -> None:
         ceiling = self._spend_ceilings.user_daily_usd
         if ceiling is None:
             return
-        committed = await self._repo.committed_cost(datetime.now(UTC) - DAILY_WINDOW, owner)
+        committed = await self._repo.committed_cost(datetime.now(UTC) - DAILY_WINDOW, owner, user_id)
         window = SpendWindow("24-hour", committed, ceiling)
         if not window.admits(run_cap_usd):
             raise SpendCeilingError(

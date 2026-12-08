@@ -64,7 +64,15 @@ export async function backendAuthHeaders(): Promise<Record<string, string> | nul
   if (AUTH_MODE === "token") return value ? { authorization: `Bearer ${value}` } : null;
   const session = await verifySession(value);
   if (!session) return null;
-  return { authorization: `Bearer ${required("BACKEND_PROXY_TOKEN")}`, "x-choruslab-user": session.sub };
+  const headers: Record<string, string> = {
+    authorization: `Bearer ${required("BACKEND_PROXY_TOKEN")}`,
+    "x-choruslab-user": session.sub,
+  };
+  // Display only: the backend files runs under the account id above, never under the login (which can change).
+  if (typeof session.login === "string" && /^[A-Za-z0-9-]{1,39}$/.test(session.login)) {
+    headers["x-choruslab-login"] = session.login;
+  }
+  return headers;
 }
 
 export async function isSignedIn(): Promise<boolean> {

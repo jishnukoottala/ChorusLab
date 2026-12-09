@@ -11,6 +11,7 @@ from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from research_team.core.domains import normalise_list
+from research_team.llm.types import parse_route
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ProviderName = Literal["openai", "anthropic", "gemini"]
@@ -93,13 +94,17 @@ class Settings(BaseSettings):
     openai_model_strong: str = "gpt-4.1"
     openai_model_fast: str = "gpt-4.1-mini"
     anthropic_api_key: SecretStr | None = None
-    anthropic_model_strong: str = "claude-sonnet-4-5"
+    # claude-sonnet-4-5 was retired 2026-11-30. claude-sonnet-5-5 rejects the forced tool_choice the adapter uses.
+    anthropic_model_strong: str = "claude-sonnet-5"
     anthropic_model_fast: str = "claude-haiku-4-5"
     google_gemini_api_key: SecretStr | None = None
     # Flash-lite for both tiers: gemini-3.8-flash was measured at ~55 s for a trivial prompt (2026-11-20),
     # which blows the 60 s gateway timeout. Raise GEMINI_MODEL_STRONG when capacity recovers.
     gemini_model_strong: str = "gemini-3.1-flash-lite"
     gemini_model_fast: str = "gemini-3.1-flash-lite"
+    # Who verifies the writer's claims: "provider[:model],..." in order. A different provider from the writer makes
+    # the check more independent. Blank = the normal LLM_PROVIDER_ORDER. A run pinned to one provider ignores it.
+    critic_route: str = "gemini:gemini-4-hydrogen,anthropic"
     llm_timeout_seconds: float = 60.0
     llm_max_retries: int = 2
     llm_requests_per_minute: int = 60  # per provider
@@ -160,6 +165,14 @@ class Settings(BaseSettings):
     def _blank_is_unset(cls, value: object) -> object:
         """`KEY=` in .env means 'not configured', not 'configured with an empty key'."""
         return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("critic_route")
+    @classmethod
+    def _valid_critic_route(cls, value: str) -> str:
+        for step in parse_route(value):
+            if step.provider not in DEFAULT_PROVIDER_ORDER:
+                raise ValueError(f"CRITIC_ROUTE names unknown provider {step.provider!r}")
+        return value
 
     @property
     def langfuse_enabled(self) -> bool:

@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from research_team.core.context import RunContext
 from research_team.llm.gateway import LLMGateway
+from research_team.llm.types import RouteStep
 from research_team.observability.tracing import Tracer
 from research_team.tools.fetch import PageFetcher
 from research_team.tools.instrument import ToolInstrumentation
@@ -22,6 +23,7 @@ class AgentConfig:
     max_sources_per_question: int = 4
     require_plan_approval: bool = False
     single_agent_max_searches: int = 4
+    critic_route: tuple[RouteStep, ...] = ()  # empty = the normal provider order
 
 
 @dataclass

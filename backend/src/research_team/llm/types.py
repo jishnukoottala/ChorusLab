@@ -25,6 +25,27 @@ class Message:
 
 
 @dataclass(frozen=True)
+class RouteStep:
+    """One hop of a per-call provider route: the provider, and optionally a model instead of its tier default."""
+
+    provider: str
+    model: str | None = None
+
+
+def parse_route(spec: str) -> tuple[RouteStep, ...]:
+    """Parse ``"gemini:gemini-4-hydrogen,anthropic"`` into route steps. Blank means no route."""
+    steps = []
+    for item in (part.strip() for part in spec.split(",")):
+        if not item:
+            continue
+        provider, _, model = item.partition(":")
+        if not provider.strip():
+            raise ValueError(f"route step {item!r} has no provider")
+        steps.append(RouteStep(provider.strip(), model.strip() or None))
+    return tuple(steps)
+
+
+@dataclass(frozen=True)
 class LLMRequest:
     purpose: str  # e.g. "planner.plan": used for tracing and events
     tier: ModelTier
@@ -33,6 +54,9 @@ class LLMRequest:
     response_schema: type[BaseModel] | None = None
     max_output_tokens: int = 2_000
     temperature: float | None = None  # None = provider default (some models reject it)
+    # Per-call provider order (e.g. the critic on Gemini, then Anthropic). Empty = the gateway's normal order.
+    # A run pinned to one provider ignores it. Providers without a key are skipped.
+    route: tuple[RouteStep, ...] = ()
 
     def with_messages(self, *extra: Message) -> LLMRequest:
         return LLMRequest(
@@ -43,6 +67,7 @@ class LLMRequest:
             response_schema=self.response_schema,
             max_output_tokens=self.max_output_tokens,
             temperature=self.temperature,
+            route=self.route,
         )
 
     @property

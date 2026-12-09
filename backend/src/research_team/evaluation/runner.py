@@ -89,8 +89,9 @@ class EvalRunner:
                            min(self._limits.max_cost_usd, max_cost), self._limits.max_revisions)
         self._recorder.take()  # discard anything left over from a previous run
         started = time.monotonic()
+        # The harness runs unattended, so it skips plan review explicitly (ADR-008: the API default is to pause).
         record = await service.start(RunRequest(topic.topic, "single" if mode == "single" else "multi",
-                                                False, limits, self._owner))
+                                                require_plan_approval=False, limits=limits, owner=self._owner))
         timed_out = False
         deadline = started + self._timeout
         while True:

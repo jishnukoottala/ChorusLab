@@ -15,7 +15,7 @@ DONE = ("completed", "completed_with_warnings", "failed")
 
 
 async def _run(api: Api, **fields: Any) -> dict[str, Any]:
-    response = await api.client.post("/api/runs", json={"topic": TOPIC, **fields})
+    response = await api.client.post("/api/runs", json={"topic": TOPIC, "require_plan_approval": False, **fields})
     assert response.status_code == 202, response.text
     return await api.wait_for(response.json()["id"], *DONE)
 
@@ -66,7 +66,7 @@ async def test_a_bad_entry_is_refused_before_any_run_exists(make_api: ApiFactory
 ])
 async def test_other_list_mistakes_are_refused(make_api: ApiFactory, fields: dict[str, Any], message: str) -> None:
     api = await make_api()
-    response = await api.client.post("/api/runs", json={"topic": TOPIC, **fields})
+    response = await api.client.post("/api/runs", json={"topic": TOPIC, "require_plan_approval": False, **fields})
     assert response.status_code == 422 and message in response.text
 
 

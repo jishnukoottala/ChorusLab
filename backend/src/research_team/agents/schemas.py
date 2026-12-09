@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 # Plan size limits. A plan written by a model is truncated to these (`normalize_plan`); one edited by a person is
 # rejected if it exceeds them (the input gate, ADR-006). One definition, two enforcement points.
@@ -14,6 +14,7 @@ MAX_QUESTION_CHARS = 300
 MAX_QUERY_CHARS = 200
 MAX_RATIONALE_CHARS = 300
 MAX_OUTLINE_ITEM_CHARS = 120
+MAX_FEEDBACK_CHARS = 500  # the person's note to the planner during plan review (ADR-008)
 
 
 class SubQuestion(BaseModel):
@@ -26,6 +27,16 @@ class SubQuestion(BaseModel):
 class ResearchPlan(BaseModel):
     sub_questions: list[SubQuestion]
     report_outline: list[str] = Field(description="Section headings for the final report")
+
+
+class PlanDecision(BaseModel):
+    """How a person answers a paused plan (ADR-008). `approve` carries no plan: research runs on the plan shown."""
+
+    model_config = ConfigDict(extra="forbid")  # a `plan` sent along with approve is refused, never used
+
+    action: Literal["approve", "reject", "revise"]
+    edits: ResearchPlan | None = None  # only with "revise": the person's edited plan
+    feedback: str | None = None  # only with "revise": a note to the planner
 
 
 class EvidenceItem(BaseModel):

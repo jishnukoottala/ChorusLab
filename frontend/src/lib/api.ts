@@ -1,4 +1,4 @@
-import type { CreateRunInput, ResearchPlan, Run, RunDetail, RunList, SystemStatus } from "./types";
+import type { CreateRunInput, PlanDecision, Run, RunDetail, RunList, SystemStatus } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -47,7 +47,7 @@ export const api = {
   systemStatus: () => request<SystemStatus>("/system/status"),
   getRun: (id: string) => request<RunDetail>(`/runs/${id}`),
   createRun: (input: CreateRunInput) => post<Run>("/runs", input),
-  approvePlan: (id: string, approved: boolean, plan?: ResearchPlan) => post<void>(`/runs/${id}/approve`, { approved, plan }),
+  decidePlan: (id: string, decision: PlanDecision) => post<void>(`/runs/${id}/approve`, decision),
   cancelRun: (id: string) => post<void>(`/runs/${id}/cancel`),
   resumeRun: (id: string) => post<void>(`/runs/${id}/resume`),
   reportUrl: (id: string) => `${BASE}/runs/${id}/report.md`,

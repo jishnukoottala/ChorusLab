@@ -17,6 +17,7 @@ import re
 import unicodedata
 
 from research_team.agents.schemas import (
+    MAX_FEEDBACK_CHARS,
     MAX_OUTLINE_ITEM_CHARS,
     MAX_QUERY_CHARS,
     MAX_QUESTION_CHARS,
@@ -39,6 +40,7 @@ _LONG_TOKEN = re.compile(r"\S{40,}")  # an encoded blob, or filler
 _ENCODED = re.compile(r"(?:%[0-9a-f]{2}){4,}|(?:&#x?[0-9a-f]+;){3,}", re.IGNORECASE)
 # "i g n o r e": five or more lone letters in a row.
 _SPACED_LETTERS = re.compile(r"(?:^|\s)(?:[a-z][\s.\-_*]+){4,}[a-z](?:\s|$)")
+_PLAN_ID = re.compile(r"^[a-z]{1,3}[0-9]{1,3}$")  # "q1", or "n1" for a question a person added
 _CYRILLIC = re.compile(r"[\u0400-\u04ff]")
 _LATIN = re.compile(r"[A-Za-z]")
 
@@ -151,9 +153,12 @@ class InputGate:
     def screen_plan(self, plan: ResearchPlan) -> ResearchPlan:
         """A person's edit of the plan: every string is screened and length-capped; counts are capped later by
         `normalize_plan`, exactly as for a model-written plan."""
-        sub_questions = []
+        sub_questions: list[SubQuestion] = []
         for i, sq in enumerate(plan.sub_questions):
             where = f"plan.sub_questions[{i}]"
+            # The id reaches the planner too (plan review, ADR-008), so it is held to a fixed shape, and kept unique.
+            if not _PLAN_ID.match(sq.id) or any(sq.id == seen.id for seen in sub_questions):
+                raise InputRejected("bad_id", f"{where}.id", sq.id, "Each question needs its own short id, like q1.")
             sub_questions.append(SubQuestion(
                 id=sq.id,
                 question=self._screen(sq.question, f"{where}.question", MAX_QUESTION_CHARS),
@@ -164,3 +169,7 @@ class InputGate:
         outline = [self._screen(item, f"plan.report_outline[{k}]", MAX_OUTLINE_ITEM_CHARS)
                    for k, item in enumerate(plan.report_outline)]
         return ResearchPlan(sub_questions=sub_questions, report_outline=outline)
+
+    def screen_feedback(self, text: str) -> str:
+        """A person's note to the planner during plan review (ADR-008): the same screening as a topic."""
+        return self._screen(text, "feedback", MAX_FEEDBACK_CHARS)

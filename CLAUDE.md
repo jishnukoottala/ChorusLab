@@ -46,7 +46,7 @@ Refresh "Where the project stands" below whenever a session changes the state (s
 
 | Task | Command |
 |---|---|
-| Backend tests | `cd backend && uv run pytest -q` (669 pass + 4 xfail, about 20 s, no network, no cost) |
+| Backend tests | `cd backend && uv run pytest -q` (678 pass + 4 xfail, about 20 s, no network, no cost) |
 | Backend lint + types | `cd backend && uv run ruff check . && uv run mypy src` (both must be clean) |
 | Frontend checks | `cd frontend && npm run typecheck && npm run lint` |
 | Browser E2E + WCAG scan | `cd frontend && PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` (50 pass, about 2 min) |
@@ -131,6 +131,9 @@ docs/           see "Read in this order"
   (204 = token fine, 401 = token wrong), then the same token POSTed to `http://localhost:3000/api/session`.
   Wrong-token spam from one address is throttled (HTTP 429), so stop retrying and wait a minute.
 - Run `alembic upgrade head` before the API starts. Any new column needs a migration (the latest is `e2b6f0c9a417`: JSONB for the domain lists on Postgres; before it `d7e3a91b5c42`, the `users` table).
+- The critic has its own provider order, `CRITIC_ROUTE` (`provider[:model],...`, default `gemini:gemini-4-hydrogen,anthropic`); a pinned run ignores it.
+  `claude-sonnet-4-5` was retired 2026-11-30: strong tier is `claude-sonnet-5` (`claude-sonnet-5-5` rejects the adapter's forced tool_choice).
+  On 2026-12-09 the Gemini key hit its quota after about 7 eval topics: Gemini-first critic mostly ran on Anthropic.
 - `.env` sets `LLM_PROVIDER_ORDER` explicitly. A provider missing from that list is never built, even if its key is set.
 - Planner ids are renormalised to `q1`, `q2`, ... so tests must not assume the model's ids.
 - The single-agent baseline has **no critic**. Never compare critic verdicts across modes or treat them as accuracy; use the

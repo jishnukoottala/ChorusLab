@@ -39,10 +39,10 @@ private/internal document ingestion, Redis, paywalled content. **No private or i
 | FR-03 | Writer drafts a structured Markdown report; **every claim** carries >=1 citation and a verbatim supporting quote | Must |
 | FR-04 | Critic verifies each claim: (a) deterministic quote-in-source check, (b) LLM entailment check | Must |
 | FR-05 | Critic routes failures: `unsupported` -> Writer revision; `insufficient_evidence` -> targeted re-research; max `MAX_REVISIONS` rounds | Must |
-| FR-06 | Final report renders numbered citations `[n]` linked to a source list; unverified claims are flagged | Must |
+| FR-06 | Final report renders numbered citations `[n]` linked to a source list; unverified claims are flagged; claim verification names each cited source by title and site, linked to open in a new tab | Must |
 | FR-07 | Live agent trace streamed to the UI (SSE) with per-step agent, type, tokens and cost | Must |
 | FR-08 | Runs are persisted; an interrupted run can be **resumed** from its last checkpoint | Must |
-| FR-09 | **Human-in-the-loop**: optional plan approval/edit before research starts | Must (user decision) |
+| FR-09 | **Human-in-the-loop**: every multi-agent run pauses for plan review before research starts. The person can reword, drop and add sub-questions, edit search queries and the report outline, and send edits or a note back to the planner (at most 3 rounds); the card shows the estimated cost against the run's limit; an unapproved plan expires after 24 hours (ADR-008, `docs/plans/plan-review.md`) | Must (owner decision 2026-12-09) |
 | FR-10 | Single-agent baseline mode (one agent + search tool) for evaluation comparison | Must |
 | FR-11 | Cancel a running run | Should |
 | FR-12 | List runs and view past reports/traces | Must |
@@ -82,7 +82,7 @@ private/internal document ingestion, Redis, paywalled content. **No private or i
 | BR-03 | After `MAX_REVISIONS` failed rounds the report is published with status `completed_with_warnings` and flagged claims; it is not discarded. |
 | BR-04 | When a budget limit is reached, the best available draft is kept and the run ends `budget_exceeded`. |
 | BR-05 | Routing decisions (what runs next) are made by code from structured verdicts, never by free text from an LLM. |
-| BR-06 | Plan approval (when enabled) must happen before any research spend. |
+| BR-06 | Plan approval must happen before any research spend. Research runs only on a plan the person has seen (approve never accepts a plan sent by the client). |
 
 ## 7. User stories
 
@@ -99,9 +99,12 @@ private/internal document ingestion, Redis, paywalled content. **No private or i
 stateDiagram-v2
   [*] --> pending
   pending --> planning
-  planning --> awaiting_approval: plan approval enabled
-  awaiting_approval --> researching: approved / edited
-  planning --> researching: auto-approve
+  planning --> awaiting_approval: multi-agent (always, ADR-008)
+  awaiting_approval --> planning: send edits or note (round < 3)
+  awaiting_approval --> researching: approved
+  awaiting_approval --> rejected: rejected
+  awaiting_approval --> expired: not approved within 24 h
+  planning --> researching: review skipped (API and evaluation only)
   researching --> writing
   writing --> critiquing
   critiquing --> writing: unsupported claims (round < N)

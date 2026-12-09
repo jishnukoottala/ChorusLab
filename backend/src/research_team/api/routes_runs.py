@@ -9,7 +9,16 @@ from collections.abc import AsyncIterator
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
-from research_team.api.schemas import ApprovePlanIn, CreateRunIn, LimitsIn, RunDetailOut, RunListOut, RunOut
+from research_team.agents.schemas import PlanDecision
+from research_team.api.schemas import (
+    CreateRunIn,
+    LimitsIn,
+    PlanDecisionIn,
+    PlanReviewOut,
+    RunDetailOut,
+    RunListOut,
+    RunOut,
+)
 from research_team.api.security import Caller, limit_run_creation, require_token, screened
 from research_team.container import Container
 from research_team.core.budget import RunLimits
@@ -66,6 +75,7 @@ async def list_runs(
     caller: Caller = Depends(require_token), c: Container = Depends(container),
 ) -> RunListOut:
     rows, total = await c.repository.list(limit, offset, owner=caller.owner, user_id=caller.user_id)
+    rows = [await c.service.expire_if_overdue(r) for r in rows]  # lazy expiry (ADR-008): no timer to rely on
     return RunListOut(items=[RunOut.of(r) for r in rows], total=total, limit=limit, offset=offset)
 
 
@@ -81,8 +91,10 @@ async def owned_run(
 
 
 @router.get("/{run_id}", response_model=RunDetailOut)
-async def get_run(run: RunRecord = Depends(owned_run)) -> RunDetailOut:
-    return RunDetailOut.of(run)
+async def get_run(run: RunRecord = Depends(owned_run), c: Container = Depends(container)) -> RunDetailOut:
+    run = await c.service.expire_if_overdue(run)
+    review = await c.service.plan_review(run)
+    return RunDetailOut.of(run, PlanReviewOut.of(review, run, c.estimator, c.service.clock()) if review else None)
 
 
 @router.get("/{run_id}/report.md", response_class=PlainTextResponse)
@@ -94,13 +106,20 @@ async def download_report(run: RunRecord = Depends(owned_run)) -> PlainTextRespo
 
 
 @router.post("/{run_id}/approve", status_code=status.HTTP_202_ACCEPTED)
-async def approve_plan(
-    run_id: str, body: ApprovePlanIn, request: Request,
+async def decide_plan(
+    run_id: str, body: PlanDecisionIn, request: Request,
     run: RunRecord = Depends(owned_run), c: Container = Depends(container),
 ) -> dict[str, str]:
-    plan = body.plan
-    edited = screened(request, run.owner, lambda: c.gate.screen_plan(plan)) if plan is not None else None
-    await c.service.approve_plan(run_id, body.approved, edited.model_dump() if edited else None)
+    """Approve, reject, or revise a paused plan (ADR-008). Every person-written string is screened by the input gate
+    before any model sees it; a refusal is a 422 and uses up no planner round."""
+    edits, note = body.edits, (body.feedback or "").strip()
+    if edits is not None and len(edits.sub_questions) > c.settings.max_sub_questions:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            f"a plan has at most {c.settings.max_sub_questions} sub-questions")
+    screened_edits = screened(request, run.owner, lambda: c.gate.screen_plan(edits)) if edits is not None else None
+    screened_note = screened(request, run.owner, lambda: c.gate.screen_feedback(note)) if note else None
+    await c.service.approve_plan(run_id, PlanDecision(action=body.action, edits=screened_edits,
+                                                      feedback=screened_note))
     return {"status": "accepted"}
 
 

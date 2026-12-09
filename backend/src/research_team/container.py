@@ -6,6 +6,7 @@ import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
+from datetime import timedelta
 
 import httpx
 from langgraph.types import Checkpointer
@@ -17,6 +18,7 @@ from research_team.content_policy import ContentPolicy
 from research_team.core.context import RunContext
 from research_team.core.errors import ToolError
 from research_team.core.spend import SpendCeilings
+from research_team.cost_estimate import CostEstimator
 from research_team.events import RunEventBus
 from research_team.graph.builder import build_graph
 from research_team.input_gate import InputGate
@@ -68,6 +70,7 @@ class Container:
     search: SearchProvider
     service: RunService
     gate: InputGate
+    estimator: CostEstimator
 
     @property
     def search_configured(self) -> bool:
@@ -108,6 +111,7 @@ async def open_container(settings: Settings, overrides: ContainerOverrides | Non
             limits=httpx.Limits(max_connections=50),
         ))
         pricing = PriceTable.load(settings.pricing_file)
+        estimator = CostEstimator.load(settings.cost_profile_file, pricing)
         gateway = overrides.gateway or build_gateway(settings, tracer)
         search: SearchProvider = overrides.search or (
             TavilySearch(settings.tavily_api_key.get_secret_value(), http,
@@ -130,6 +134,7 @@ async def open_container(settings: Settings, overrides: ContainerOverrides | Non
             max_sub_questions=settings.max_sub_questions,
             search_results_per_query=settings.search_results_per_query,
             max_sources_per_question=settings.max_sources_per_question,
+            plan_max_rounds=settings.plan_max_rounds,
         )
 
         def deps_factory(ctx: RunContext, config: AgentConfig) -> AgentDeps:
@@ -142,10 +147,13 @@ async def open_container(settings: Settings, overrides: ContainerOverrides | Non
             spend_ceilings=SpendCeilings(settings.max_daily_cost_usd, settings.max_monthly_cost_usd,
                                           settings.max_user_daily_cost_usd),
             blocked_domains=tuple(settings.blocked_domains),
+            plan_approval_ttl=timedelta(hours=settings.plan_approval_ttl_hours),
         )
         orphaned = await repository.mark_orphaned_runs_interrupted()
         if orphaned:
             logger.warning("Marked %d orphaned run(s) as interrupted (resumable)", orphaned)
+        if expired := await service.expire_overdue_plans():
+            logger.info("Expired %d plan(s) left unanswered past PLAN_APPROVAL_TTL_HOURS", expired)
         stack.push_async_callback(service.shutdown)  # LIFO: runs before engine/http close
-        yield Container(settings, repository, bus, gateway, search, service, InputGate(content_policy))
+        yield Container(settings, repository, bus, gateway, search, service, InputGate(content_policy), estimator)
         tracer.flush()

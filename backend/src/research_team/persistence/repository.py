@@ -134,6 +134,30 @@ class RunRepository:
             )
             return rows.all()
 
+    async def last_event(self, run_id: str, event_type: str) -> RunEventRecord | None:
+        async with self._sessions() as session:
+            return await session.scalar(
+                select(RunEventRecord).where(RunEventRecord.run_id == run_id, RunEventRecord.type == event_type)
+                .order_by(RunEventRecord.seq.desc()).limit(1))
+
+    async def count_events(self, run_id: str, event_type: str) -> int:
+        async with self._sessions() as session:
+            value = await session.scalar(select(func.count()).select_from(RunEventRecord).where(
+                RunEventRecord.run_id == run_id, RunEventRecord.type == event_type))
+            return int(value or 0)
+
+    async def ids_with_status(self, status: str) -> Sequence[str]:
+        async with self._sessions() as session:
+            return (await session.scalars(select(RunRecord.id).where(RunRecord.status == status))).all()
+
+    async def update_if_status(self, run_id: str, expected: str, **fields: Any) -> bool:
+        """Compare-and-set on the status: False if the run moved on in the meantime (for example, it was approved)."""
+        async with self._sessions.begin() as session:
+            result = await session.execute(
+                update(RunRecord).where(RunRecord.id == run_id, RunRecord.status == expected)
+                .values(**fields, updated_at=datetime.now(UTC)))
+            return bool(getattr(result, "rowcount", 0))
+
     async def max_seq(self, run_id: str) -> int:
         async with self._sessions() as session:
             value = await session.scalar(

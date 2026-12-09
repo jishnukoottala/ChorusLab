@@ -7,11 +7,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from research_team.agents.schemas import ResearchPlan
+from research_team.agents.schemas import MAX_FEEDBACK_CHARS, MAX_OUTLINE_ITEMS, MAX_QUERIES_PER_QUESTION, ResearchPlan
 from research_team.config import ProviderName
 from research_team.core.domains import DomainError, normalise_list
+from research_team.cost_estimate import CostEstimator
 from research_team.input_gate import MAX_TOPIC_CHARS, MIN_TOPIC_CHARS
 from research_team.persistence.models import RunRecord
+from research_team.service import PlanReviewState
 
 
 class LimitsIn(BaseModel):
@@ -29,7 +31,9 @@ class CreateRunIn(BaseModel):
     topic: str = Field(min_length=MIN_TOPIC_CHARS, max_length=MAX_TOPIC_CHARS)
     mode: Literal["multi", "single"] = "multi"
     llm_provider: ProviderName | None = None  # None = automatic failover chain; a name pins the run
-    require_plan_approval: bool = False
+    # Plan review is always on for multi-agent runs from the UI (ADR-008). Only API callers such as the evaluation
+    # harness turn it off, explicitly. Single mode has no planner, so it never pauses.
+    require_plan_approval: bool = True
     limits: LimitsIn | None = None
     # Sites to use exclusively / never use (ADR-007). Bare domains only; anything else is refused, not repaired.
     allow_domains: list[str] = Field(default_factory=list)
@@ -62,10 +66,66 @@ class CreateRunIn(BaseModel):
         return self
 
 
-class ApprovePlanIn(BaseModel):
+class PlanDecisionIn(BaseModel):
+    """The answer to a paused plan (ADR-008). Approve carries no plan: research runs on the plan that was shown."""
+
     model_config = ConfigDict(extra="forbid")
-    approved: bool
-    plan: ResearchPlan | None = None  # optional human edits
+    action: Literal["approve", "reject", "revise"]
+    edits: ResearchPlan | None = None  # revise only: the person's edited plan
+    # revise only. The input gate enforces the 500-character limit with a readable message; this bounds the body.
+    feedback: str | None = Field(default=None, max_length=4 * MAX_FEEDBACK_CHARS)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> PlanDecisionIn:
+        if self.action != "revise" and (self.edits is not None or self.feedback):
+            raise ValueError("only 'revise' carries edits or a note; 'approve' runs the plan you were shown")
+        if self.action == "revise" and self.edits is None and not (self.feedback or "").strip():
+            raise ValueError("send your edits, a note to the planner, or both")
+        if self.edits is not None:
+            if not self.edits.sub_questions:
+                raise ValueError("keep at least one sub-question")
+            for sq in self.edits.sub_questions:
+                if not sq.question.strip():
+                    raise ValueError(f"question {sq.id} is empty")
+                if len(sq.search_queries) > MAX_QUERIES_PER_QUESTION:
+                    raise ValueError(f"question {sq.id} has more than {MAX_QUERIES_PER_QUESTION} searches")
+            if len(self.edits.report_outline) > MAX_OUTLINE_ITEMS:
+                raise ValueError(f"the outline has more than {MAX_OUTLINE_ITEMS} sections")
+        return self
+
+
+class EstimateOut(BaseModel):
+    typical_usd: float  # for the plan as shown
+    high_usd: float
+    per_question_usd: float  # lets the card update the estimate while the person adds or removes questions
+    spent_usd: float
+    cap_usd: float
+
+
+class PlanReviewOut(BaseModel):
+    """Shown on the review card while a run awaits approval. Times are the server's (the card counts down from
+    `server_time`, not the browser clock)."""
+
+    round: int
+    max_rounds: int
+    awaiting_since: datetime
+    expires_at: datetime
+    server_time: datetime
+    updated: list[str]
+    estimate: EstimateOut
+
+    @classmethod
+    def of(cls, review: PlanReviewState, run: RunRecord, estimator: CostEstimator, now: datetime) -> PlanReviewOut:
+        questions = len((run.plan or {}).get("sub_questions", []))
+        estimate = estimator.estimate(questions)
+        return cls(
+            round=review.round, max_rounds=review.max_rounds, awaiting_since=review.awaiting_since,
+            expires_at=review.expires_at, server_time=now, updated=review.updated,
+            estimate=EstimateOut(typical_usd=estimate.typical_usd, high_usd=estimate.high_usd,
+                                 per_question_usd=round(estimator.per_question_usd, 6),
+                                 spent_usd=round(run.cost_usd, 6),
+                                 cap_usd=float(run.limits.get("max_cost_usd", 0.0))),
+        )
 
 
 class UsageOut(BaseModel):
@@ -109,10 +169,12 @@ class RunOut(BaseModel):
 class RunDetailOut(RunOut):
     report_markdown: str | None
     result: dict[str, Any] | None
+    review: PlanReviewOut | None = None  # only while the run awaits plan approval
 
     @classmethod
-    def of(cls, run: RunRecord) -> RunDetailOut:
-        return cls(**RunOut.of(run).model_dump(), report_markdown=run.report_markdown, result=run.result)
+    def of(cls, run: RunRecord, review: PlanReviewOut | None = None) -> RunDetailOut:
+        return cls(**RunOut.of(run).model_dump(), report_markdown=run.report_markdown, result=run.result,
+                   review=review)
 
 
 class RunListOut(BaseModel):

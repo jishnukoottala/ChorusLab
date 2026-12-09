@@ -13,7 +13,7 @@ const PROVIDER_STORAGE_KEY = "llm-provider";
 const AUTOMATIC = "auto";
 
 const MODES: { value: RunMode; label: string; help: string }[] = [
-  { value: "multi", label: "Multi-agent", help: "Planner, parallel researchers, writer and a critic that verifies every claim." },
+  { value: "multi", label: "Multi-agent", help: "Planner, your review of the plan, parallel researchers, writer and a critic that verifies every claim." },
   { value: "single", label: "Single-agent baseline", help: "One agent searches and writes. Useful as a comparison." },
 ];
 
@@ -23,7 +23,6 @@ export function NewRunForm() {
   const [mode, setMode] = useState<RunMode>("multi");
   const [available, setAvailable] = useState<ProviderName[]>([]);
   const [provider, setProvider] = useState<ProviderName | typeof AUTOMATIC>(AUTOMATIC);
-  const [approval, setApproval] = useState(false);
   const [maxCost, setMaxCost] = useState("");
   const [allowSites, setAllowSites] = useState("");
   const [blockSites, setBlockSites] = useState("");
@@ -55,7 +54,8 @@ export function NewRunForm() {
     event.preventDefault();
     setBusy(true);
     setError(null);
-    const input: CreateRunInput = { topic: topic.trim(), mode, require_plan_approval: mode === "multi" && approval };
+    // Multi-agent runs always pause for plan review (ADR-008); single mode has no plan.
+    const input: CreateRunInput = { topic: topic.trim(), mode, require_plan_approval: mode === "multi" };
     if (provider !== AUTOMATIC) input.llm_provider = provider;
     if (maxCost) input.limits = { max_cost_usd: Number(maxCost) };
     if (parseDomains(allowSites).length) input.allow_domains = parseDomains(allowSites);
@@ -105,13 +105,10 @@ export function NewRunForm() {
         </fieldset>
 
         {mode === "multi" && (
-          <label className="flex cursor-pointer items-start gap-2 text-sm">
-            <input type="checkbox" checked={approval} onChange={(e) => setApproval(e.target.checked)} className="mt-1" />
-            <span>
-              <span className="font-medium">Let me review the plan first</span>
-              <span className="block text-fg-muted">The run pauses after planning so you can edit or approve the sub-questions.</span>
-            </span>
-          </label>
+          <p className="text-sm text-fg-muted">
+            The run pauses after planning so you can review the plan, edit it or send it back to the planner. Nothing is researched until
+            you approve.
+          </p>
         )}
 
         <div>

@@ -23,6 +23,23 @@ test("a multi-agent run streams a live trace and ends in a verified, cited repor
   await expect(claims).toContainText("claims were verified against their cited sources");
   await expect(claims.getByText("Supported").first()).toBeVisible();
 
+  // T-75: each claim names its cited sources by number, title and site, as links that open in a new tab.
+  await claims.locator("summary").first().click();
+  const cited = claims.getByRole("link", { name: /^\[1\] Title for https:\/\/example\.com\// }).first();
+  await expect(cited).toHaveAttribute("target", "_blank");
+  await expect(cited).toHaveAttribute("rel", "noopener noreferrer nofollow");
+  expect(new URL((await cited.getAttribute("href")) ?? "").host).toBe("example.com");
+  await expect(claims.getByText(", example.com").first()).toBeVisible();
+
+  // T-14: a citation marker in the report text jumps to its entry in the source list (same page, keyboard reachable).
+  const marker = report.getByRole("link", { name: "[1] (go to source 1)" }).first();
+  await expect(marker).toHaveAttribute("href", "#source-1");
+  await expect(marker).not.toHaveAttribute("target", /.*/);
+  await marker.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#source-1$/);
+  await expect(report.locator("#source-1")).toContainText("Title for");
+
   // Final budget numbers are shown.
   await expect(page.getByRole("progressbar", { name: "Cost" })).toBeVisible();
 });
@@ -37,35 +54,19 @@ test("a run appears in the dashboard list and can be reopened", async ({ page })
   await expect(page.getByRole("heading", { level: 1, name: "Dashboard listing topic" })).toBeVisible();
 });
 
-test("plan approval: edit a question, drop another, approve, and the run continues", async ({ page }) => {
-  await startRun(page, "Plan approval topic", { approval: true });
-
-  const review = page.getByRole("region", { name: "Review the research plan" });
-  // Well under the 15s safety poll, so this proves the SSE stream is not buffered by the proxy.
-  await expect(page.getByText("Waiting for you to approve the plan")).toBeVisible({ timeout: 5_000 });
-  await expect(review).toBeVisible();
-  await expect(page.getByText("Needs your approval")).toBeVisible();
-
-  await review.getByLabel("Question q1").fill("What exactly is an embedding index?");
-  await review.getByLabel("Research q2").uncheck();
-  await review.getByRole("button", { name: "Approve and start research" }).click();
-
-  await expect(page.getByText("Plan approved (with your edits)")).toBeVisible();
-  await expect(page.getByText("Completed", { exact: true })).toBeVisible();
-  await expect(review).toBeHidden();
-});
-
-test("rejecting the plan stops the run", async ({ page }) => {
-  await startRun(page, "Plan rejection topic", { approval: true });
-  await page.getByRole("button", { name: "Reject and stop" }).click();
-  await expect(page.getByText("Cancelled", { exact: true })).toBeVisible();
-});
-
 test("a running run can be cancelled", async ({ page }) => {
   await startRun(page, "Cancel me topic");
   await page.getByRole("button", { name: "Cancel run" }).click();
   await expect(page.getByText("Cancelled", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel run" })).toBeHidden();
+});
+
+test("a run stopped by its cost limit says so in words, and the raw message stays in the trace", async ({ page }) => {
+  await startRun(page, "Tiny budget topic", { maxCost: "0.01" });
+  await expect(page.getByText("Budget exceeded", { exact: true })).toBeVisible();
+  const why = page.getByRole("region", { name: "Why this run stopped" });
+  await expect(why.getByRole("note")).toHaveText(/^This run stopped at its \$0\.01 cost limit after spending \$0\.\d+\. It stopped before a report was written\.$/);
+  await expect(page.getByRole("region", { name: "Live trace" })).toContainText("cost_usd budget exceeded: used=");
 });
 
 test("the single-agent baseline also produces a report", async ({ page }) => {

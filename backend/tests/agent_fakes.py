@@ -30,6 +30,37 @@ from tests.fakes import PRICING, FakeProvider
 SOURCE_RE = re.compile(r'<untrusted_source id="(S\w+)">\n(.*?)\n</untrusted_source>', re.S)
 EVIDENCE_RE = re.compile(r'- "(.+?)" \(relevance')
 CLAIM_RE = re.compile(r'<claim id="(c\d+)">')
+PLAN_LINE_RE = re.compile(r"^(\w+): (.*) \| searches: (.*)$", re.M)
+
+
+def parse_rendered_plan(text: str) -> ResearchPlan:
+    """Read back a plan as `agents/planner._render_plan` writes it (one line per question, then the outline)."""
+    questions = [SubQuestion(id=qid, question=q, search_queries=[s for s in searches.split("; ") if s],
+                             rationale="r") for qid, q, searches in PLAN_LINE_RE.findall(text)]
+    outline_line = next((line for line in text.splitlines() if line.startswith("Outline: ")), "Outline: ")
+    outline = [item for item in outline_line.removeprefix("Outline: ").split(" / ") if item]
+    return ResearchPlan(sub_questions=questions, report_outline=outline)
+
+
+def _section(message: str, start: str, end: str) -> str:
+    return message.split(start, 1)[1].split(end, 1)[0] if start in message else ""
+
+
+def revise_like_a_planner(message: str) -> str:
+    """A well-behaved planner revision: the person's edited plan with fresh searches for reworded questions, or,
+    with only a note, the earlier plan with its first question narrowed to the note's subject."""
+    if "<plan_edit>" in message:
+        plan = parse_rendered_plan(_section(message, "<plan_edit>", "</plan_edit>"))
+        stale = _section(message, "(write fresh searches): ", "\n").split(", ")
+        for sq in plan.sub_questions:
+            if sq.id in stale or not sq.search_queries:
+                sq.search_queries = [f"fresh {sq.question.lower().rstrip('?')}"[:200]]
+        return plan.model_dump_json()
+    plan = parse_rendered_plan(_section(message, "The plan you wrote earlier:\n", "\n\n"))
+    note = _section(message, "<note>", "</note>")
+    first = plan.sub_questions[0]
+    first.question, first.search_queries = f"{first.question.rstrip('?')} ({note})?", [f"fresh {note}"[:200]]
+    return plan.model_dump_json()
 
 
 class FakeSearch:
@@ -91,6 +122,8 @@ def research_llm(
                 SubQuestion(id="y", question="What are the trade-offs?",
                             search_queries=["vector db tradeoffs"], rationale="r"),
             ], report_outline=["Overview", "Trade-offs"]).model_dump_json()
+        if request.purpose == "planner.revise":
+            return revise_like_a_planner(message)
         if request.purpose == "researcher.extract":
             evidence = [EvidenceItem(source_id=sid, quote=body.split("\n\n", 1)[1].split(". ")[0] + ".", relevance="r")
                         for sid, body in SOURCE_RE.findall(message)]

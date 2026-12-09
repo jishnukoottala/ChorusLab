@@ -10,7 +10,8 @@ from pydantic import SecretStr
 
 from tests.api.conftest import TOKEN, ApiFactory
 
-TOPIC = {"topic": "Compare vector databases for a startup"}
+# Unattended runs: these tests are not about plan review (ADR-008 makes review the API default).
+TOPIC = {"topic": "Compare vector databases for a startup", "require_plan_approval": False}
 OTHER_TOKEN = "another-test-token-456"
 TWO_TOKENS = {"api_tokens": [SecretStr(TOKEN), SecretStr(OTHER_TOKEN)]}
 
@@ -91,7 +92,7 @@ async def test_a_token_cannot_see_or_touch_another_tokens_run(make_api: ApiFacto
 
     for method, path in [("get", ""), ("get", "/report.md"), ("get", "/events"), ("post", "/cancel"),
                          ("post", "/resume"), ("post", "/approve")]:
-        body = {"json": {"approved": True}} if path == "/approve" else {}
+        body = {"json": {"action": "reject"}} if path == "/approve" else {}
         response = await getattr(theirs, method)(f"/api/runs/{run_id}{path}", **body)
         assert response.status_code == 404, f"{method.upper()} {path or '/'} leaked a run to another token"
     assert (await mine.get(f"/api/runs/{run_id}")).status_code == 200

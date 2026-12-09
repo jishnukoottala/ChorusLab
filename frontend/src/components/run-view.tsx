@@ -27,6 +27,8 @@ export function RunView({ runId }: { runId: string }) {
   }, [milestoneSeq, refresh]);
 
   const [actionError, setActionError] = useState<string | null>(null);
+  // Set when the person sends changes to the planner, until the revised plan is back (or the run moves on).
+  const [revisingFrom, setRevisingFrom] = useState<number | null>(null);
 
   if (error && !run) {
     return (
@@ -37,6 +39,14 @@ export function RunView({ runId }: { runId: string }) {
     );
   }
   if (!run) return <p className="text-sm text-fg-muted">Loading run…</p>;
+
+  const awaiting = run.status === "awaiting_approval";
+  const revising = revisingFrom !== null && !awaiting && !isTerminal(run.status);
+  const announcement = revising
+    ? "The planner is revising your plan."
+    : awaiting && run.review && run.review.round > 0
+      ? `Revised plan ready. Plan review ${run.review.round} of ${run.review.max_rounds}.`
+      : "";
 
   const spent = isTerminal(run.status)
     ? { cost: run.usage.cost_usd, tokens: run.usage.tokens_in + run.usage.tokens_out, steps: run.usage.steps }
@@ -62,10 +72,41 @@ export function RunView({ runId }: { runId: string }) {
       {actionError && <div className="mb-4"><ErrorMessage>{actionError}</ErrorMessage></div>}
       <div className="grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="space-y-6">
-          {run.status === "awaiting_approval" && run.plan && (
-            <PlanReview runId={run.id} plan={run.plan} onDecided={refresh} />
+          <p aria-live="polite" className="sr-only">
+            {announcement}
+          </p>
+          {awaiting && run.plan && run.review && (
+            <PlanReview
+              key={run.review.round}
+              runId={run.id}
+              plan={run.plan}
+              review={run.review}
+              onDecided={(action) => {
+                setRevisingFrom(action === "revise" ? (run.review?.round ?? 0) : null);
+                void refresh();
+              }}
+            />
           )}
-          {run.error && (
+          {revising && (
+            <Card title="The planner is revising your plan" headingId="plan-revising-heading">
+              <p className="text-sm text-fg-muted">The revised plan comes back here for you to review. Nothing is researched yet.</p>
+            </Card>
+          )}
+          {run.status === "expired" && (
+            <Notice>
+              This plan was not approved within 24 hours, so the run expired and nothing was researched.{" "}
+              <Link href="/" className="underline">
+                Start a new run
+              </Link>{" "}
+              to try again.
+            </Notice>
+          )}
+          {run.error && run.status === "budget_exceeded" && (
+            <Card title="Why this run stopped" headingId="error-heading">
+              <Notice>{run.error}</Notice>
+            </Card>
+          )}
+          {run.error && run.status !== "budget_exceeded" && (
             <Card title="What went wrong" headingId="error-heading">
               <ErrorMessage>{run.error}</ErrorMessage>
             </Card>
@@ -87,7 +128,7 @@ export function RunView({ runId }: { runId: string }) {
               with more sites, or none.
             </Notice>
           )}
-          {!run.report_markdown && !run.error && run.status !== "awaiting_approval" && (
+          {!run.report_markdown && !run.error && !awaiting && !revising && run.status !== "expired" && (
             <Card title="Report" headingId="pending-report-heading">
               <p className="text-sm text-fg-muted">The report appears here once the writer and critic are done.</p>
             </Card>

@@ -95,3 +95,21 @@ def test_budget_step_limit() -> None:
     guard.record_step()
     with pytest.raises(BudgetExceededError, match="steps"):
         guard.record_step()
+
+
+def test_a_budget_stop_is_described_in_words() -> None:
+    """T-76: the owner saw `cost_usd budget exceeded: used=0.1545 + requested=0.04849 > cap=0.2`."""
+    from research_team.core.budget import Usage, describe_stop
+
+    cost = BudgetExceededError("cost_usd", 0.1545, 0.04849, 0.2)
+    assert describe_stop(cost, Usage(cost_usd=0.1545), has_report=True) == (
+        "This run stopped at its $0.20 cost limit after spending $0.15. The report below is partial.")
+    tokens = BudgetExceededError("tokens", 299_000, 5_000, 300_000)
+    assert describe_stop(tokens, Usage(tokens_in=200_000, tokens_out=99_000), has_report=False) == (
+        "This run stopped at its limit of 300,000 tokens after using 299,000. It stopped before a report was written.")
+    steps = BudgetExceededError("steps", 40, 1, 40)
+    stopped = describe_stop(steps, Usage(steps=40), has_report=True)
+    assert stopped.startswith("This run stopped at its limit of 40 steps")
+    small = BudgetExceededError("cost_usd", 0.0045, 0.003, 0.006)
+    assert describe_stop(small, Usage(cost_usd=0.0045), has_report=False).startswith(
+        "This run stopped at its $0.0060 cost limit after spending $0.0045.")

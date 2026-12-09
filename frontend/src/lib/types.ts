@@ -6,6 +6,7 @@ export const TERMINAL_STATUSES = [
   "failed",
   "cancelled",
   "budget_exceeded",
+  "expired",
 ] as const;
 
 export type RunStatus =
@@ -113,9 +114,35 @@ export interface Run {
   finished_at: string | null;
 }
 
+/** What the plan review card shows (ADR-008). Present only while the run awaits approval. */
+export interface PlanEstimate {
+  typical_usd: number;
+  high_usd: number;
+  per_question_usd: number;
+  spent_usd: number;
+  cap_usd: number;
+}
+
+export interface PlanReviewInfo {
+  round: number;
+  max_rounds: number;
+  awaiting_since: string;
+  expires_at: string;
+  server_time: string; // the countdown uses the server's clock, not the browser's
+  updated: string[]; // question ids the planner added or changed in the last round
+  estimate: PlanEstimate;
+}
+
+/** Mirrors `PlanDecisionIn`: approve carries no plan (research runs on the plan that was shown). */
+export type PlanDecision =
+  | { action: "approve" }
+  | { action: "reject" }
+  | { action: "revise"; edits?: ResearchPlan; feedback?: string };
+
 export interface RunDetail extends Run {
   report_markdown: string | null;
   result: RunResult | null;
+  review: PlanReviewInfo | null;
 }
 
 export interface RunList {

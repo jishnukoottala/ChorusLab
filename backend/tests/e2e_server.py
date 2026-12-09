@@ -2,7 +2,9 @@
 
 A real FastAPI app on a real (throwaway) SQLite database, with the LLM, search and page
 fetcher replaced by the scripted fakes. Every second page is a hostile one (InjectedFetcher), so the
-UI's "sources left out" banner is always exercised. A small LLM delay keeps runs alive long enough for
+UI's "sources left out" banner is always exercised. The fake planner also answers the plan review's revise prompt
+(`agent_fakes.revise_like_a_planner`): it keeps the person's edits, writes "fresh ..." searches for reworded questions,
+and with only a note narrows the first question to the note. A small LLM delay keeps runs alive long enough for
 the UI to show the live trace and for the cancel / approve flows to be exercised.
 
     uv run python -m tests.e2e_server --port 8765

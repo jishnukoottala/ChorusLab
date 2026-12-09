@@ -1,6 +1,7 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api } from "@/lib/api";
+import { isCitationLink, remarkCitationLinks } from "@/lib/citations";
 import { Card, buttonClass } from "./ui";
 
 /**
@@ -13,12 +14,18 @@ export function ReportView({ runId, markdown }: { runId: string; markdown: strin
     <Card title="Report" headingId="report-heading">
       <article className="report max-w-none">
         <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
+          remarkPlugins={[remarkGfm, remarkCitationLinks]}
           components={{
             // react-markdown blanks an unsafe URL (javascript:, data:, ...) but still renders the anchor; a link with
             // no destination would reload this page in a new tab, so show its text instead.
+            // A citation marker "[n]" jumps to source n in the list below (T-14): a same-page link, no new tab.
             a: ({ href, children }) =>
-              href ? (
+              isCitationLink(href) ? (
+                <a href={href}>
+                  {children}
+                  <span className="sr-only"> (go to source {href?.replace("#source-", "")})</span>
+                </a>
+              ) : href ? (
                 <a href={href} target="_blank" rel="noopener noreferrer nofollow">
                   {children}
                   <span className="sr-only"> (opens in a new tab)</span>

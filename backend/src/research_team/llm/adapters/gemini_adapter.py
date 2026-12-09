@@ -19,7 +19,7 @@ from research_team.llm.types import LLMRequest, ModelTier, ProviderResponse
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 # Gemini 3 models "think" before answering and the hidden thinking tokens count against
 # maxOutputTokens. Without extra room a long answer is cut off mid-JSON, so allow for it.
-THINKING_HEADROOM_TOKENS = 2_048
+THINKING_HEADROOM_TOKENS = 8_192  # 2,048 cut gemini-4-hydrogen off mid-answer as the critic (2026-12-09)
 
 
 class GeminiProvider:

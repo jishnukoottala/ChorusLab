@@ -11,7 +11,8 @@ from research_team.llm.base import ProviderError, ProviderErrorKind
 from tests.agent_fakes import research_llm
 from tests.api.conftest import TOKEN, ApiFactory
 
-TOPIC = {"topic": "Compare vector databases for a startup"}
+# Unattended runs: these tests are not about plan review (ADR-008 makes review the API default).
+TOPIC = {"topic": "Compare vector databases for a startup", "require_plan_approval": False}
 
 
 def sse_events(body: str) -> list[dict[str, object]]:
@@ -87,20 +88,6 @@ async def test_full_run_lifecycle_with_report_and_sse_trace(make_api: ApiFactory
     assert listing["total"] == 1 and listing["items"][0]["id"] == run["id"]
 
 
-async def test_plan_approval_flow_with_edits(make_api: ApiFactory) -> None:
-    api = await make_api()
-    run_id = (await api.client.post("/api/runs", json={**TOPIC, "require_plan_approval": True})).json()["id"]
-    paused = await api.wait_for(run_id, "awaiting_approval")
-    assert api.search.queries == []  # BR-06: no research spend before approval
-    plan = paused["plan"] | {"sub_questions": paused["plan"]["sub_questions"][:1]}
-    approve = await api.client.post(f"/api/runs/{run_id}/approve", json={"approved": True, "plan": plan})
-    assert approve.status_code == 202
-    await api.wait_for(run_id, "completed")
-    assert api.search.queries == ["vector db basics"]
-    again = await api.client.post(f"/api/runs/{run_id}/approve", json={"approved": True})
-    assert again.status_code == 409
-
-
 async def test_cancel_while_awaiting_approval(make_api: ApiFactory) -> None:
     api = await make_api()
     run_id = (await api.client.post("/api/runs", json={**TOPIC, "require_plan_approval": True})).json()["id"]
@@ -140,8 +127,14 @@ async def test_budget_exhaustion_keeps_partial_state(make_api: ApiFactory) -> No
     api = await make_api()
     run_id = (await api.client.post("/api/runs", json={**TOPIC, "limits": {"max_cost_usd": 0.006}})).json()["id"]
     run = await api.wait_for(run_id, "budget_exceeded")
-    assert "budget exceeded" in run["error"] and run["usage"]["cost_usd"] <= 0.006
+    assert run["usage"]["cost_usd"] <= 0.006
     assert run["plan"] is not None  # planning finished before the cap hit
+    # T-76: said in words for the person; the raw message stays in the trace.
+    spent = run["usage"]["cost_usd"]
+    assert run["error"] == (f"This run stopped at its $0.0060 cost limit after spending ${spent:.4f}."
+                            " It stopped before a report was written.")
+    trace = (await api.client.get(f"/api/runs/{run_id}/events")).text
+    assert "cost_usd budget exceeded: used=" in trace and '"budget_stopped"' in trace
 
 
 async def test_single_agent_mode(make_api: ApiFactory) -> None:

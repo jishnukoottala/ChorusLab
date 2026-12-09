@@ -24,7 +24,7 @@ plausible-looking citations. The hard part is not calling a model; it is making 
 - **Parallel research** with a bounded revision loop. The critic can send claims back to the writer or request more research, at most `MAX_REVISIONS` times. Routing is plain code over validated verdicts, so web text cannot steer it.
 - **Hard budgets.** Cost, tokens and steps are reserved before each model call. A run stops with its partial report when a limit is reached. Daily and monthly spend ceilings across all runs refuse new runs that could exceed them.
 - **Provider failover.** OpenAI first, then Anthropic, then Gemini, or pin a run to one provider from the UI, with retries, timeouts, rate limits and a circuit breaker ([ADR-002](docs/decisions/ADR-002-llm-provider-strategy.md)).
-- **Human in the loop.** Optionally pause after planning to edit or approve the sub-questions before any research money is spent.
+- **Human in the loop.** Every multi-agent run pauses after planning: edit, add or drop sub-questions, their searches and the outline, or write a note, and send it back to the planner (up to 3 rounds), with a cost estimate against the run's limit. Nothing is researched until you approve; an unanswered plan expires after 24 hours (ADR-008).
 - **Live trace** over server-sent events, with per-step agent, tokens and cost; runs are persisted and interrupted runs can be resumed.
 - **Single-agent baseline mode**, kept so an evaluation can show what the extra machinery buys.
 - **Untrusted-content handling:** SSRF-safe fetching, prompt-injection heuristics, and the token never reaches browser scripts.
@@ -64,7 +64,9 @@ The research graph:
 
 ```mermaid
 flowchart TD
-    Plan --> Approve{"Plan approval<br/>(optional)"}
+    Plan --> Approve{"Plan review<br/>(always, multi-agent)"}
+    Approve -->|edits or a note, up to 3 rounds| Replan
+    Replan --> Approve
     Approve -->|rejected| End
     Approve -->|approved| R1["Researcher per sub-question<br/>(parallel)"]
     R1 --> Write
@@ -228,10 +230,10 @@ Interactive documentation is served by FastAPI at `/docs` (unauthenticated, whic
 
 | Method and path | Purpose |
 |---|---|
-| `POST /api/runs` | Start a run (`topic`, `mode` of `multi` or `single`, `require_plan_approval`, optional lower `limits`) |
+| `POST /api/runs` | Start a run (`topic`, `mode` of `multi` or `single`, `require_plan_approval` (default `true`; the evaluation harness sends `false`), optional lower `limits`) |
 | `GET /api/runs`, `GET /api/runs/{id}` | List runs; one run with its report and verification result |
 | `GET /api/runs/{id}/events` | Live trace as server-sent events; replays missed events using `Last-Event-ID` |
-| `POST /api/runs/{id}/approve` | Approve (optionally edit) or reject the plan |
+| `POST /api/runs/{id}/approve` | Answer a paused plan: `{"action": "approve"}` (runs the plan as shown), `{"action": "reject"}`, or `{"action": "revise", "edits"?: plan, "feedback"?: note}` (back to the planner) |
 | `POST /api/runs/{id}/cancel`, `POST /api/runs/{id}/resume` | Cancel; resume an interrupted or failed run |
 | `GET /api/runs/{id}/report.md` | Download the report as Markdown |
 | `GET /api/system/status`, `GET /api/auth/check` | Provider and circuit state; token check |

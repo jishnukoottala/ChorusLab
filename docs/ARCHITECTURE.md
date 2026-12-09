@@ -80,7 +80,12 @@ sequenceDiagram
 3. **Service.** `RunService.start` stores a `pending` run, then spawns an asyncio task
    (`_execute`). It builds a per-run `BudgetGuard` and `RunContext`, runs the graph (multi) or the
    single agent, then writes the final status, report, usage and cost. It also handles
-   cancellation, shutdown (`interrupted`, resumable), plan approval and resume.
+   cancellation, shutdown (`interrupted`, resumable), plan review and resume. Plan review (ADR-008): a
+   multi-agent run pauses after planning (`awaiting_approval`); `approve_plan` takes a `PlanDecision`
+   (approve the plan in state, reject, or revise with edits and a note, which runs `replan_node` and pauses
+   again, at most `PLAN_MAX_ROUNDS`). Rounds, the deadline and what changed are read from persisted events
+   (`plan_revised`, `awaiting_approval`), so they survive a restart; a plan unanswered for
+   `PLAN_APPROVAL_TTL_HOURS` becomes `expired`, checked lazily on read, list, approve and at startup.
 4. **Events.** Every step emits a `TraceEvent` through the `RunContext`. `events.py` stores it with
    a per-run sequence number and fans it out to live subscribers. The SSE route replays stored
    events after `Last-Event-ID`, then streams live ones, so a reconnecting client misses nothing.

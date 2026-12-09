@@ -16,6 +16,9 @@ class ResearchState(TypedDict, total=False):
     max_revisions: int  # per-run limit, part of the run input (NFR-02)
     plan: dict[str, Any]
     plan_approved: bool
+    plan_max_rounds: int  # per-run limit on planner revisions during review, part of the run input (ADR-008)
+    plan_rounds: int  # planner revisions done so far
+    plan_decision: dict[str, Any] | None  # the last PlanDecision, read by the router and the revision node
     sources: Annotated[dict[str, dict[str, Any]], merge_dicts]
     notes: Annotated[list[dict[str, Any]], operator.add]
     draft: dict[str, Any]

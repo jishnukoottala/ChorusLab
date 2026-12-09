@@ -29,6 +29,7 @@ Do NOT scan the repo or read whole docs to orient. Development spans many sessio
 | Cost and monthly projection | `docs/COST_MODEL.md` |
 | Risks | `docs/RISK_REGISTER.md` |
 | Task status (T-nn) or requirement (FR/NFR) | `grep -n "T-nn" docs/PROGRESS.md` (section 5 backlog, section 4 requirements) |
+| Plan review, approval, re-plan, expiry (T-69 to T-76) | `docs/plans/plan-review.md`, ADR-008 |
 | Search control, Tavily, domain lists, content policy, prompt-injection gate (T-60 to T-68) | `docs/plans/search-control-and-input-hardening.md`, `config/content_policy.yaml`, ADR-006, ADR-007 |
 
 Refresh "Where the project stands" below whenever a session changes the state (same commit as `PROGRESS.md`).
@@ -45,10 +46,10 @@ Refresh "Where the project stands" below whenever a session changes the state (s
 
 | Task | Command |
 |---|---|
-| Backend tests | `cd backend && uv run pytest -q` (636 pass + 4 xfail, about 20 s, no network, no cost) |
+| Backend tests | `cd backend && uv run pytest -q` (669 pass + 4 xfail, about 20 s, no network, no cost) |
 | Backend lint + types | `cd backend && uv run ruff check . && uv run mypy src` (both must be clean) |
 | Frontend checks | `cd frontend && npm run typecheck && npm run lint` |
-| Browser E2E + WCAG scan | `cd frontend && PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` (40 pass, about 2 min) |
+| Browser E2E + WCAG scan | `cd frontend && PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` (50 pass, about 2 min) |
 | Migrate DB | `cd backend && uv run alembic upgrade head` (**before** first start, or startup fails with `no such table`) |
 | Run API | `cd backend && uv run uvicorn research_team.api.app:create_app --factory --port 8001` |
 | Run UI | `cd frontend && BACKEND_URL=http://127.0.0.1:8001 npm run dev -- --port 3001` |
@@ -171,13 +172,20 @@ docs/           see "Read in this order"
 - Tests for the quote matcher must use a long gap between fragments to exercise the stitched rules: a short gap is also
   accepted by the older whole-quote fuzzy fallback, which runs first (monotonicity), and which tolerates a dropped negation (known gap).
 
-## Where the project stands (2026-11-20, `main`)
+## Where the project stands (2026-12-09, `feat/plan-review`, uncommitted)
 
 **Done and tested offline:** backend (graph, agents, gateway with 3 providers, tools, API, persistence, SSE, resume,
-cancel, plan approval, aggregate spend ceilings, ellipsis-stitched quote grounding), frontend (login, dashboard, run page,
+cancel, plan review, aggregate spend ceilings, ellipsis-stitched quote grounding), frontend (login, dashboard, run page,
 plan review, report, claim verification, live trace, usage meters, provider dropdown, spend ceilings panel), single-agent
-baseline, evaluation harness, ADR-001..005, risk register, architecture and evaluation docs. 636 backend tests (+4 xfail),
-40 browser tests including axe WCAG 2.2 AA scans, a security spec and a hostile-report spec.
+baseline, evaluation harness, ADR-001..008, risk register, architecture and evaluation docs. 669 backend tests (+4 xfail),
+50 browser tests including axe WCAG 2.2 AA scans, a security spec and a hostile-report spec.
+
+**Plan review (ADR-008, T-69 to T-76, built 2026-12-09):** every multi-agent run pauses after planning (API default
+`require_plan_approval=true`; the eval harness and `tests/offline_run.py` pass false). `POST /runs/{id}/approve` takes
+`{action: approve | reject | revise, edits?, feedback?}`; approve runs the plan in state, never one from the client; revise
+re-runs the planner (`planner_revise.md`) at most `PLAN_MAX_ROUNDS` (3) times, then the plan is locked. Person text goes through
+the input gate first. `GET /runs/{id}` carries `review` (round, deadline, estimate). Unanswered plans expire after
+`PLAN_APPROVAL_TTL_HOURS` (24), checked lazily. Rounds and deadlines come from persisted events, so no migration.
 
 **Measured (full eval, OpenAI generator, independent Anthropic judge):** citation accuracy 0.96 in both modes (bar is
 0.85). Multi mode costs $0.151 and takes 54 s per run; single mode $0.064 and 30 s. Multi wins on verbatim quotes (100% vs 90%),
@@ -191,11 +199,12 @@ expectations met (12/12 vs 9/12) and abstaining on thin evidence. ADR-001's revi
 - No data retention (T-20), no dependency scan in CI (T-53).
 - CI, the backend Dockerfile, `render.yaml` and `docs/DEPLOYMENT_MODEL.md` exist (2026-12-08) but CI has not run on GitHub yet,
   the image has never been built (no Docker locally) and the Postgres path is first exercised by CI's `postgres` job.
-- Langfuse tracing is implemented but unverified (no keys, T-41). Postgres untested (T-42).
+- Langfuse tracing is implemented but unverified (no keys, T-41). Postgres untested (T-42); the paused-run restart test (T-74)
+  has only run on SQLite.
 
 ## Next steps, in priority order (functionality first)
 
-Done recently: T-19 (spend ceilings), T-45 (stitched quotes; saving still unmeasured), T-16/T-17/T-18/T-44 (security), T-05 (cost model).
+Done recently: T-69 to T-76 (plan review, ADR-008; T-74's Postgres run waits for CI), T-19 (spend ceilings), T-45 (stitched quotes; saving still unmeasured), T-16/T-17/T-18/T-44 (security), T-05 (cost model).
 
 **0. In flight (decided 2026-12-07, ADR-006 and ADR-007): search control and input hardening, T-60 to T-68.** Read
 `docs/plans/search-control-and-input-hardening.md` first (owner decisions D-1 to D-10 with reasons, verified facts, designs, probe results in section 9).
@@ -211,7 +220,7 @@ concurrency cap, T-65 then T-66 (absolute score floor `SEARCH_MIN_SCORE`, start 
 2. **T-35 adversarial eval cases**, then **T-43** (settle ADR-001 with repeats and harder topics). Include the pinned
    dropped-negation gap and, ideally, an evaluation run with fewer searches per sub-question (the biggest cost lever in
    `docs/COST_MODEL.md`). Re-running the eval also measures T-45 and lets you re-extract `config/cost_profile.yaml`.
-3. **T-12 Resume E2E test**, **T-14 citation links in the report**, **T-39 record the resolved model snapshot per call**.
+3. **T-12 Resume E2E test**, **T-39 record the resolved model snapshot per call**. (T-14 done 2026-12-09 with T-75.)
 4. **Deployment (Render + Neon + Vercel, owner decision 2026-12-08):** push and get CI green (T-50, T-42 via the `postgres`
    job), then the first hosted deploy per `docs/DEPLOYMENT_MODEL.md` (T-51, T-04). Then T-53 (dependency scan).
 5. **Owner action, not code:** confirm the Tavily plan covers about 12,000 searches a month (43% of the bill).

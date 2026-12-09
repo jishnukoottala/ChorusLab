@@ -25,6 +25,7 @@ export const STATUS_META: Record<RunStatus, { label: string; classes: string }> 
   cancelled: { label: "Cancelled", classes: TONE.neutral },
   budget_exceeded: { label: "Budget exceeded", classes: TONE.limit },
   interrupted: { label: "Interrupted (resumable)", classes: TONE.paused },
+  expired: { label: "Plan expired", classes: TONE.neutral },
 };
 
 export const VERDICT_META: Record<Verdict, { label: string; classes: string }> = {
@@ -33,7 +34,8 @@ export const VERDICT_META: Record<Verdict, { label: string; classes: string }> =
   insufficient_evidence: { label: "Insufficient evidence", classes: TONE.warn },
 };
 
-export const formatCost = (usd: number): string => `$${usd.toFixed(usd < 0.1 ? 4 : 2)}`;
+/** Cents where that is exact or the amount is $0.10 or more; four places otherwise (so $0.006 is not "$0.01"). */
+export const formatCost = (usd: number): string => `$${usd.toFixed(usd >= 0.1 || Math.round(usd * 100) / 100 === usd ? 2 : 4)}`;
 export const formatTokens = (n: number): string => n.toLocaleString("en-US");
 
 export function formatTime(iso: string): string {
@@ -66,7 +68,13 @@ export function describeEvent(event: TraceEvent): string {
     case "awaiting_approval":
       return "Waiting for you to approve the plan";
     case "plan_approved":
-      return p.edited ? "Plan approved (with your edits)" : "Plan approved";
+      return num(p.rounds) > 0 ? `Plan approved after ${num(p.rounds)} planner round${p.rounds === 1 ? "" : "s"}` : "Plan approved";
+    case "plan_revised":
+      return `Planner revised the plan (round ${num(p.round)}): ${(p.updated as string[] | undefined)?.length ?? 0} questions updated, ${num(p.dropped)} removed`;
+    case "plan_expired":
+      return "The plan was not approved in time and expired";
+    case "budget_stopped":
+      return `Stopped at a limit: ${str(p.detail)}`;
     case "research_notes":
       return `Researched ${str(p.sub_question)}: ${num(p.sources)} sources, ${num(p.evidence)} evidence quotes`;
     case "evidence_filtered":
@@ -92,6 +100,26 @@ export function describeEvent(event: TraceEvent): string {
   }
 }
 
+/** Only http(s) addresses become links (the same rule the report renderer applies). */
+export function webUrl(url: string): URL | null {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** "www.example.com" -> "example.com": the site name a person recognises. */
+export const siteName = (url: URL): string => url.hostname.replace(/^www\./, "");
+
+/** "Expires in 23 h 58 m" style remaining time; never negative. */
+export function formatRemaining(ms: number): string {
+  const minutes = Math.max(0, Math.floor(ms / 60_000));
+  const hours = Math.floor(minutes / 60);
+  return hours > 0 ? `${hours} h ${minutes % 60} m` : `${minutes} m`;
+}
+
 /** "a.com, b.com\nc.org" -> ["a.com", "b.com", "c.org"]. The server decides what is a valid domain. */
 export const parseDomains = (text: string): string[] => text.split(/[\s,;]+/).filter(Boolean);
 
@@ -100,7 +128,17 @@ export const emptyOnAllowedSites = (events: TraceEvent[]): number =>
   events.filter((e) => e.type === "research_notes" && e.payload.sources === 0).length;
 
 /** Event types that change what the run page shows, so the page re-fetches the run. */
-const MILESTONES = new Set(["run_started", "plan_created", "awaiting_approval", "plan_approved", "draft_written", "run_finished", "run_paused"]);
+const MILESTONES = new Set([
+  "run_started",
+  "plan_created",
+  "plan_revised",
+  "awaiting_approval",
+  "plan_approved",
+  "plan_expired",
+  "draft_written",
+  "run_finished",
+  "run_paused",
+]);
 export const isMilestone = (event: TraceEvent): boolean => MILESTONES.has(event.type);
 
 export const isProblem = (event: TraceEvent): boolean =>

@@ -1,4 +1,4 @@
-"""Run lifecycle: start, execute (graph or single-agent), approve, cancel, resume (FR-08/09/11)."""
+"""Run lifecycle: start, execute (graph or single-agent), plan review, cancel, resume (FR-08/09/11, ADR-008)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import logging
 import uuid
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from langchain_core.runnables import RunnableConfig
@@ -16,9 +16,9 @@ from langgraph.types import Command
 
 from research_team.agents.deps import AgentConfig, AgentDeps, Source
 from research_team.agents.report import render_report
-from research_team.agents.schemas import ClaimVerdict, DraftReport
+from research_team.agents.schemas import ClaimVerdict, DraftReport, PlanDecision
 from research_team.agents.single_agent import run_single_agent
-from research_team.core.budget import BudgetGuard, RunLimits, Usage
+from research_team.core.budget import BudgetGuard, RunLimits, Usage, describe_stop
 from research_team.core.context import RunContext, TraceEvent
 from research_team.core.domains import DomainPolicy
 from research_team.core.errors import BudgetExceededError, ResearchTeamError, RunCancelledError
@@ -30,7 +30,8 @@ from research_team.persistence.models import RunRecord
 from research_team.persistence.repository import RunRepository
 
 logger = logging.getLogger(__name__)
-TERMINAL = {"completed", "completed_with_warnings", "failed", "cancelled", "budget_exceeded"}
+TERMINAL = {"completed", "completed_with_warnings", "failed", "cancelled", "budget_exceeded", "expired"}
+AWAITING = "awaiting_approval"
 RESUMABLE = {"interrupted", "failed"}
 DepsFactory = Callable[[RunContext, AgentConfig], AgentDeps]
 
@@ -64,6 +65,22 @@ class RunRequest:
     user_id: str | None = None  # the signed-in person ("gh:<id>"); None for token callers
     login: str | None = None  # their display login, stored on their users row
 
+@dataclass(frozen=True)
+class PlanReviewState:
+    """Where a paused plan stands (ADR-008): the round counter, the deadline, and what the last round changed."""
+
+    round: int
+    max_rounds: int
+    awaiting_since: datetime
+    expires_at: datetime
+    updated: list[str]  # ids of questions the planner added or changed in the last round
+
+
+def _aware(value: datetime) -> datetime:
+    """SQLite hands back naive datetimes; every time we store is UTC."""
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
 @dataclass
 class _RunHandle:
     cancel_event: asyncio.Event = field(default_factory=asyncio.Event)
@@ -83,6 +100,7 @@ class RunService:
         max_concurrent_runs: int,
         spend_ceilings: SpendCeilings,
         blocked_domains: tuple[str, ...] = (),
+        plan_approval_ttl: timedelta = timedelta(hours=24),
     ) -> None:
         self._repo = repository
         self._bus = bus
@@ -95,6 +113,8 @@ class RunService:
         self._blocked_domains = blocked_domains  # the operator's list: applies to every run, wins over everything
         self._start_lock = asyncio.Lock()  # check-then-create must be atomic, or two requests both pass the check
         self._active: dict[str, _RunHandle] = {}
+        self._plan_approval_ttl = plan_approval_ttl
+        self.clock: Callable[[], datetime] = lambda: datetime.now(UTC)  # a test seam for plan expiry
 
     @property
     def active_runs(self) -> int:
@@ -117,7 +137,8 @@ class RunService:
                 limits=asdict(request.limits), steps=0, tokens_in=0, tokens_out=0, cost_usd=0.0,
             )
             await self._repo.create(run)
-            self._spawn(run.id, {"topic": request.topic, "max_revisions": request.limits.max_revisions})
+            self._spawn(run.id, {"topic": request.topic, "max_revisions": request.limits.max_revisions,
+                                 "plan_max_rounds": self._agent_config.plan_max_rounds})
         return run
 
     async def spend_status(self) -> SpendStatus:
@@ -130,12 +151,66 @@ class RunService:
                                 self._spend_ceilings.monthly_usd),
         )
 
-    async def approve_plan(self, run_id: str, approved: bool, plan: dict[str, Any] | None) -> None:
-        run = await self._require(run_id)
-        if run.status != "awaiting_approval" or run_id in self._active:
-            raise RunConflictError(f"run is {run.status}, not awaiting approval")
-        self._ensure_capacity()
-        self._spawn(run_id, Command(resume={"approved": approved, "plan": plan}))
+    async def approve_plan(self, run_id: str, decision: PlanDecision) -> None:
+        """Answer a paused plan: approve it as shown, reject it, or send edits and a note back to the planner.
+
+        The input gate has already screened any person-written text (the API does that before calling here).
+        """
+        async with self._start_lock:  # the spend check and the status change must be atomic, as in `start`
+            run = await self.expire_if_overdue(await self._require(run_id))
+            if run.status != AWAITING or run_id in self._active:
+                raise RunConflictError(f"run is {run.status}, not awaiting approval")
+            if decision.action == "revise":
+                rounds = await self._repo.count_events(run_id, "plan_revised")
+                if rounds >= self._agent_config.plan_max_rounds:
+                    raise RunConflictError(
+                        f"the plan was already revised {rounds} times, the most a run allows: approve or reject it")
+            if decision.action == "approve":
+                # A paused run counts at what it spent so far; going ahead may cost up to the rest of its cap.
+                remaining = max(0.0, float(run.limits.get("max_cost_usd", 0.0)) - run.cost_usd)
+                await self._ensure_within_spend_ceilings(remaining)
+                await self._ensure_within_user_ceiling(run.owner, run.user_id, remaining)
+            self._ensure_capacity()
+            if not await self._repo.update_if_status(run_id, AWAITING, status="running", error=None):
+                raise RunConflictError("run is no longer awaiting approval")
+            self._spawn(run_id, Command(resume=decision.model_dump()))
+
+    async def plan_review(self, run: RunRecord) -> PlanReviewState | None:
+        """The review state of a paused run, from its persisted events (so it survives a restart); None otherwise."""
+        if run.status != AWAITING:
+            return None
+        paused = await self._repo.last_event(run.id, AWAITING)
+        since = _aware(paused.created_at if paused is not None else run.updated_at)
+        rounds = await self._repo.count_events(run.id, "plan_revised")
+        revised = await self._repo.last_event(run.id, "plan_revised") if rounds else None
+        updated = [str(i) for i in revised.payload.get("updated", [])] if revised is not None else []
+        return PlanReviewState(rounds, self._agent_config.plan_max_rounds, since,
+                               since + self._plan_approval_ttl, updated)
+
+    async def expire_if_overdue(self, run: RunRecord) -> RunRecord:
+        """A plan not answered in time expires (ADR-008). Checked lazily on read, list, approve and at startup,
+        because a sleeping free instance cannot keep a timer. The graph checkpoint is left as is (retention is T-20)."""
+        if run.status != AWAITING or run.id in self._active:
+            return run
+        review = await self.plan_review(run)
+        now = self.clock()
+        if review is None or now < review.expires_at:
+            return run
+        if await self._repo.update_if_status(run.id, AWAITING, status="expired", finished_at=now):
+            hours = self._plan_approval_ttl.total_seconds() / 3600
+            await self._bus.publish(run.id, TraceEvent(type="plan_expired", agent="system", payload={
+                "status": "expired", "ttl_hours": hours, "awaiting_since": review.awaiting_since.isoformat()}))
+            self._bus.forget(run.id)
+        return await self._require(run.id)
+
+    async def expire_overdue_plans(self) -> int:
+        """At startup: expire every paused plan past its deadline. Returns how many expired."""
+        expired = 0
+        for run_id in await self._repo.ids_with_status(AWAITING):
+            run = await self._repo.get(run_id)
+            if run is not None and (await self.expire_if_overdue(run)).status == "expired":
+                expired += 1
+        return expired
 
     async def resume(self, run_id: str) -> None:
         run = await self._require(run_id)
@@ -228,7 +303,11 @@ class RunService:
                 else:
                     status, fields = await self._run_graph(deps, run_id, payload, limits)
         except BudgetExceededError as exc:
-            status, fields = "budget_exceeded", {"error": str(exc), **await self._partial_report(run_id, run.mode)}
+            partial = await self._partial_report(run_id, run.mode)
+            await ctx.emit(TraceEvent(type="budget_stopped", agent="system",
+                                      payload={"limit": exc.limit, "detail": str(exc)}))  # the raw text, for the trace
+            message = describe_stop(exc, ctx.budget.spent, bool(partial.get("report_markdown")))
+            status, fields = "budget_exceeded", {"error": message, **partial}
         except RunCancelledError:
             status = "cancelled"
         except asyncio.CancelledError:
@@ -270,8 +349,9 @@ class RunService:
     ) -> tuple[str, dict[str, Any]]:
         state = await self._graph.ainvoke(payload, self._graph_config(run_id, limits), context=deps)
         if state.get("__interrupt__"):
-            await deps.ctx.emit(TraceEvent(type="awaiting_approval", agent="system", payload={"plan": state["plan"]}))
-            return "awaiting_approval", {"plan": state["plan"]}
+            await deps.ctx.emit(TraceEvent(type=AWAITING, agent="system", payload={
+                "plan": state["plan"], "round": state.get("plan_rounds", 0)}))
+            return AWAITING, {"plan": state["plan"]}
         if state.get("outcome") == "rejected":
             return "cancelled", {"plan": state.get("plan"), "error": "plan rejected by user"}
         return state["outcome"], {"plan": state.get("plan"), **self._report_fields(state)}

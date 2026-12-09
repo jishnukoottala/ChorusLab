@@ -86,3 +86,20 @@ class BudgetGuard:
 
     def remaining_cost(self) -> float:
         return self.limits.max_cost_usd - self.spent.cost_usd - self.reserved_cost
+
+
+def _usd(value: float) -> str:
+    """Cents where that is exact or the amount is $0.10 or more; otherwise four places, so $0.006 is not "$0.01"."""
+    return f"${value:.2f}" if value >= 0.1 or round(value, 2) == value else f"${value:.4f}"
+
+
+def describe_stop(exc: BudgetExceededError, spent: Usage, has_report: bool) -> str:
+    """The budget stop in words for the person (T-76). The raw `exc` text stays in the trace for debugging."""
+    if exc.limit == "cost_usd":
+        stopped = f"This run stopped at its {_usd(exc.cap)} cost limit after spending {_usd(spent.cost_usd)}."
+    elif exc.limit == "tokens":
+        stopped = f"This run stopped at its limit of {exc.cap:,.0f} tokens after using {spent.tokens:,}."
+    else:
+        stopped = f"This run stopped at its limit of {exc.cap:,.0f} {exc.limit}."
+    tail = " The report below is partial." if has_report else " It stopped before a report was written."
+    return stopped + tail

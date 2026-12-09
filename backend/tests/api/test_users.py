@@ -14,7 +14,8 @@ from research_team.api.security import token_fingerprint
 from research_team.persistence.migrations import alembic_config
 from tests.api.conftest import TOKEN, ApiFactory
 
-TOPIC = {"topic": "Compare vector databases for a startup"}
+# Unattended runs: these tests are not about plan review (ADR-008 makes review the API default).
+TOPIC = {"topic": "Compare vector databases for a startup", "require_plan_approval": False}
 PROXY_TOKEN = "proxy-test-token-789"
 PROXY = {"proxy_tokens": [SecretStr(PROXY_TOKEN)]}
 ALICE, BOB = "gh:1001", "gh:2002"

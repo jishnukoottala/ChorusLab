@@ -18,11 +18,23 @@ export async function openAdvanced(page: Page) {
   await page.getByText("Advanced: choose which sites to use").click();
 }
 
-/** Submit the dashboard form and land on the run page. */
+export const reviewCard = (page: Page) => page.getByRole("region", { name: "Review the research plan" });
+
+/** Approve the plan exactly as shown and wait for the review card to go. */
+export async function approvePlan(page: Page) {
+  const review = reviewCard(page);
+  await review.getByRole("button", { name: "Approve and start research" }).click();
+  await expect(review).toBeHidden();
+}
+
+/**
+ * Submit the dashboard form and land on the run page. A multi-agent run always pauses for plan review (ADR-008):
+ * unless `review` is set (the test is about the review itself), the plan is approved as shown so the run goes on.
+ */
 export async function startRun(
   page: Page,
   topic: string,
-  options: { approval?: boolean; single?: boolean; provider?: string; allow?: string; block?: string } = {},
+  options: { review?: boolean; single?: boolean; provider?: string; allow?: string; block?: string; maxCost?: string } = {},
 ) {
   await page.getByLabel("Research topic").fill(topic);
   if (options.allow || options.block) await openAdvanced(page);
@@ -30,9 +42,11 @@ export async function startRun(
   if (options.block) await page.getByLabel("Never use these sites").fill(options.block);
   if (options.single) await page.getByLabel("Single-agent baseline").check();
   if (options.provider) await page.getByLabel("Model provider").selectOption(options.provider);
-  if (options.approval) await page.getByLabel("Let me review the plan first").check();
+  if (options.maxCost) await page.getByLabel("Cost cap in USD (optional)").fill(options.maxCost);
   await page.getByRole("button", { name: "Start research" }).click();
   await expect(page.getByRole("heading", { level: 1, name: topic })).toBeVisible();
+  if (!options.single) await expect(reviewCard(page)).toBeVisible();
+  if (!options.single && !options.review) await approvePlan(page);
 }
 
 /** Record Content-Security-Policy violations in the page so a test can assert there were none. */

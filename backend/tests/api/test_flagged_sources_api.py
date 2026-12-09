@@ -13,7 +13,8 @@ TOPIC = "Compare vector databases for a startup"
 @pytest.mark.parametrize("mode", ["multi", "single"])
 async def test_no_model_request_ever_contains_a_flagged_page(make_api: ApiFactory, mode: str) -> None:
     api = await make_api(fetcher=InjectedFetcher())
-    run_id = (await api.client.post("/api/runs", json={"topic": TOPIC, "mode": mode})).json()["id"]
+    body = {"topic": TOPIC, "mode": mode, "require_plan_approval": False}
+    run_id = (await api.client.post("/api/runs", json=body)).json()["id"]
     run = await api.wait_for(run_id, "completed")
 
     assert api.provider.calls, "the run should have called the models at all"

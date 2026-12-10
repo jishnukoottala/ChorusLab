@@ -363,7 +363,7 @@ class RunService:
 
     async def _run_single(self, deps: AgentDeps, topic: str) -> tuple[str, dict[str, Any]]:
         draft, sources, verdicts = await run_single_agent(deps, topic)
-        rendered = render_report(draft, verdicts, sources)
+        rendered = render_report(draft, verdicts, sources, deps.ctx.today)
         state = {"draft": draft.model_dump(), "verdicts": [v.model_dump() for v in verdicts.values()],
                  "sources": {sid: s.model_dump() for sid, s in sources.items()},
                  "citations": rendered.citation_numbers, "report_markdown": rendered.markdown, "revisions": 0}
@@ -379,7 +379,7 @@ class RunService:
             return {"plan": values.get("plan")}
         sources = {sid: Source.model_validate(s) for sid, s in values.get("sources", {}).items()}
         verdicts = {v["claim_id"]: ClaimVerdict.model_validate(v) for v in values.get("verdicts", [])}
-        rendered = render_report(DraftReport.model_validate(values["draft"]), verdicts, sources)
+        rendered = render_report(DraftReport.model_validate(values["draft"]), verdicts, sources, self.clock().date())
         values.update(report_markdown=rendered.markdown, citations=rendered.citation_numbers)
         return {"plan": values.get("plan"), **self._report_fields(values)}
 

@@ -102,6 +102,8 @@ async def make_api(tmp_path: Path) -> AsyncIterator[ApiFactory]:
                 "app_env": "test", "api_tokens": [SecretStr(TOKEN)], "database_url": database_url,
                 "openai_api_key": None, "anthropic_api_key": None, "tavily_api_key": None,
                 "langfuse_public_key": None, "langfuse_secret_key": None,
+                # The fake provider is named "openai": a route to a real model id would be priced as unknown.
+                "planner_route": "",
                 **settings_overrides,  # a test may replace anything above, e.g. api_tokens
             },
         )

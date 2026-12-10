@@ -150,7 +150,7 @@ async def critic_node(state: ResearchState, deps: AgentDeps) -> dict[str, Any]:
 async def finalize_node(state: ResearchState, deps: AgentDeps) -> dict[str, Any]:
     sources = {sid: Source.model_validate(s) for sid, s in state.get("sources", {}).items()}
     verdicts = {v["claim_id"]: ClaimVerdict.model_validate(v) for v in state.get("verdicts", [])}
-    rendered = render_report(DraftReport.model_validate(state["draft"]), verdicts, sources)
+    rendered = render_report(DraftReport.model_validate(state["draft"]), verdicts, sources, deps.ctx.today)
     outcome = "completed" if rendered.all_supported else "completed_with_warnings"
     return {"report_markdown": rendered.markdown, "citations": rendered.citation_numbers, "outcome": outcome}
 

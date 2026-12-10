@@ -137,6 +137,7 @@ async def open_container(settings: Settings, overrides: ContainerOverrides | Non
             max_sources_per_question=settings.max_sources_per_question,
             plan_max_rounds=settings.plan_max_rounds,
             critic_route=parse_route(settings.critic_route),
+            planner_route=parse_route(settings.planner_route),
         )
 
         def deps_factory(ctx: RunContext, config: AgentConfig) -> AgentDeps:

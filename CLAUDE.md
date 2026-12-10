@@ -46,7 +46,7 @@ Refresh "Where the project stands" below whenever a session changes the state (s
 
 | Task | Command |
 |---|---|
-| Backend tests | `cd backend && uv run pytest -q` (678 pass + 4 xfail, about 20 s, no network, no cost) |
+| Backend tests | `cd backend && uv run pytest -q` (697 pass + 4 xfail, about 20 s, no network, no cost) |
 | Backend lint + types | `cd backend && uv run ruff check . && uv run mypy src` (both must be clean) |
 | Frontend checks | `cd frontend && npm run typecheck && npm run lint` |
 | Browser E2E + WCAG scan | `cd frontend && PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` (50 pass, about 2 min) |
@@ -134,6 +134,11 @@ docs/           see "Read in this order"
 - The critic has its own provider order, `CRITIC_ROUTE` (`provider[:model],...`, default `anthropic,gemini:gemini-4-hydrogen`, chosen by the 2026-12-10 eval); a pinned run ignores it.
   `claude-sonnet-4-5` was retired 2026-11-30: strong tier is `claude-sonnet-5` (`claude-sonnet-5-5` rejects the adapter's forced tool_choice).
   On 2026-12-09 the Gemini key hit its quota after about 7 eval topics: Gemini-first critic mostly ran on Anthropic.
+- The planner has its own route too, `PLANNER_ROUTE` (default `openai:gpt-6-luna,anthropic:claude-haiku-5-5,gemini:gemini-3.1-flash-lite`,
+  the newest cheap model of each provider, each probed live 2026-12-10). Test stacks set it blank because their fake provider is named `openai`.
+- Agents get today's date from the server (`RunContext.today`, UTC) through the `{{DATE_RULES}}` prompt snippet; an agent prompt
+  rendered without `today=` fails fast. Without it the models used their training year ("... 2024") in searches. Reports start with
+  "Published <date>".
 - `.env` sets `LLM_PROVIDER_ORDER` explicitly. A provider missing from that list is never built, even if its key is set.
 - Planner ids are renormalised to `q1`, `q2`, ... so tests must not assume the model's ids.
 - The single-agent baseline has **no critic**. Never compare critic verdicts across modes or treat them as accuracy; use the

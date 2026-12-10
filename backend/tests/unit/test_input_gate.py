@@ -6,6 +6,7 @@ Add to BOTH lists whenever a bypass or a false refusal is found.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import pytest
@@ -158,7 +159,7 @@ def test_wrapped_user_input_cannot_close_its_own_tag() -> None:
 
 @pytest.mark.parametrize("prompt", ["planner", "researcher", "writer", "single_agent"])
 def test_every_prompt_that_sees_user_text_states_that_it_is_data(prompt: str) -> None:
-    rendered = load_prompt(prompt, MAX_SUB_QUESTIONS=5, MAX_SEARCHES=3)
+    rendered = load_prompt(prompt, today=date(2026, 12, 10), MAX_SUB_QUESTIONS=5, MAX_SEARCHES=3)
     assert "SECURITY RULES FOR USER INPUT" in rendered and "{{" not in rendered
 
 

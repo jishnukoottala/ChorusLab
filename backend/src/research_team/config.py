@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from research_team.core.domains import normalise_list
@@ -106,6 +106,9 @@ class Settings(BaseSettings):
     # the check more independent. Blank = the normal LLM_PROVIDER_ORDER. A run pinned to one provider ignores it.
     # Anthropic first (2026-12-10 eval: same accuracy as Gemini Hydrogen, faster, about 27% cheaper runs).
     critic_route: str = "anthropic,gemini:gemini-4-hydrogen"
+    # Who writes and revises the research plan, in the same form. Planning is a short structured task, so it uses
+    # the newest cheap model of each provider (model lists checked 2026-12-10). Blank = the normal order.
+    planner_route: str = "openai:gpt-6-luna,anthropic:claude-haiku-5-5,gemini:gemini-3.1-flash-lite"
     llm_timeout_seconds: float = 60.0
     llm_max_retries: int = 2
     llm_requests_per_minute: int = 60  # per provider
@@ -172,12 +175,12 @@ class Settings(BaseSettings):
         """`KEY=` in .env means 'not configured', not 'configured with an empty key'."""
         return None if isinstance(value, str) and not value.strip() else value
 
-    @field_validator("critic_route")
+    @field_validator("critic_route", "planner_route")
     @classmethod
-    def _valid_critic_route(cls, value: str) -> str:
+    def _valid_route(cls, value: str, info: ValidationInfo) -> str:
         for step in parse_route(value):
             if step.provider not in DEFAULT_PROVIDER_ORDER:
-                raise ValueError(f"CRITIC_ROUTE names unknown provider {step.provider!r}")
+                raise ValueError(f"{str(info.field_name).upper()} names unknown provider {step.provider!r}")
         return value
 
     @property

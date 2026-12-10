@@ -27,6 +27,7 @@ class AgentConfig:
     plan_max_rounds: int = DEFAULT_PLAN_MAX_ROUNDS  # planner revisions per run during plan review (ADR-008)
     single_agent_max_searches: int = 4
     critic_route: tuple[RouteStep, ...] = ()  # empty = the normal provider order
+    planner_route: tuple[RouteStep, ...] = ()  # empty = the normal provider order
 
 
 @dataclass

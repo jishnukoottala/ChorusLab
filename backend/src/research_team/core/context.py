@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, Protocol
 
 from research_team.core.budget import BudgetGuard
@@ -42,6 +42,9 @@ class RunContext:
     cancel_event: asyncio.Event = field(default_factory=asyncio.Event)
     llm_provider: str | None = None  # None = full failover chain; a name pins the run to that provider
     domains: DomainPolicy = field(default_factory=DomainPolicy)  # which sites this run may use (ADR-007)
+    # The date agents treat as "now" (UTC, from the server's clock). Without it the models assume their training
+    # cutoff and search for stale years. Set when the context is built, so a resumed run gets the resume date.
+    today: date = field(default_factory=lambda: datetime.now(UTC).date())
 
     def check_cancelled(self) -> None:
         if self.cancel_event.is_set():

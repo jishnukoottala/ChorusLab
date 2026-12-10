@@ -114,7 +114,7 @@ async def research_sub_question(
     request = LLMRequest(
         purpose="researcher.extract",
         tier=ModelTier.FAST,
-        system=load_prompt("researcher"),
+        system=load_prompt("researcher", today=deps.ctx.today),
         messages=(Message("user", f"Topic: {wrap_user_input('topic', topic)}\n"
                                   f"Sub-question ({sub_question.id}): "
                                   f"{wrap_user_input('sub_question', sub_question.question)}\n\n"

@@ -49,7 +49,7 @@ async def critique(deps: AgentDeps, draft: DraftReport, sources: dict[str, Sourc
         request = LLMRequest(
             purpose="critic.verify",
             tier=ModelTier.STRONG,
-            system=load_prompt("critic"),
+            system=load_prompt("critic", today=deps.ctx.today),
             messages=(Message("user", "Claims to verify:\n\n" + "\n\n".join(blocks)),),
             response_schema=CriticAssessment,
             max_output_tokens=2_500,

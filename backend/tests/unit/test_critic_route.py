@@ -36,8 +36,9 @@ def test_parse_route() -> None:
         parse_route(":gemini-4-hydrogen")
 
 
-def test_settings_default_critic_is_gemini_hydrogen_then_anthropic() -> None:
-    assert parse_route(Settings(_env_file=None).critic_route) == ROUTE  # type: ignore[call-arg]
+def test_settings_default_critic_is_anthropic_then_gemini_hydrogen() -> None:
+    expected = (RouteStep("anthropic"), RouteStep("gemini", "gemini-4-hydrogen"))
+    assert parse_route(Settings(_env_file=None).critic_route) == expected  # type: ignore[call-arg]
 
 
 def test_settings_refuse_an_unknown_critic_provider() -> None:

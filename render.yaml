@@ -32,7 +32,7 @@ services:
       - key: GOOGLE_GEMINI_API_KEY
         sync: false
       - key: CRITIC_ROUTE
-        value: gemini:gemini-4-hydrogen,anthropic  # critic on Gemini, Anthropic if Gemini is down
+        value: anthropic,gemini:gemini-4-hydrogen  # critic on Anthropic, Gemini if Anthropic is down (eval 2026-12-10)
       - key: TAVILY_API_KEY
         sync: false
       - key: LANGFUSE_PUBLIC_KEY

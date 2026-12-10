@@ -104,7 +104,8 @@ class Settings(BaseSettings):
     gemini_model_fast: str = "gemini-3.1-flash-lite"
     # Who verifies the writer's claims: "provider[:model],..." in order. A different provider from the writer makes
     # the check more independent. Blank = the normal LLM_PROVIDER_ORDER. A run pinned to one provider ignores it.
-    critic_route: str = "gemini:gemini-4-hydrogen,anthropic"
+    # Anthropic first (2026-12-10 eval: same accuracy as Gemini Hydrogen, faster, about 27% cheaper runs).
+    critic_route: str = "anthropic,gemini:gemini-4-hydrogen"
     llm_timeout_seconds: float = 60.0
     llm_max_retries: int = 2
     llm_requests_per_minute: int = 60  # per provider

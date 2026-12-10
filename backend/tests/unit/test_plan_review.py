@@ -35,17 +35,35 @@ def test_the_estimate_reproduces_the_measured_mean_at_the_measured_size() -> Non
     stages = profile["stages"]
     measured = sum(s["calls_per_run"] * PRICES.cost(s["model"], s["tokens_in_per_call"], s["tokens_out_per_call"])
                    for s in stages) + profile["searches_per_run"] * PRICES.tool_cost("tavily_search")
-    extract_calls = next(s["calls_per_run"] for s in stages if s["purpose"] == "researcher.extract")
+    # One stage per model that served the purpose (a failover adds one): their calls add up.
+    extract_calls = sum(s["calls_per_run"] for s in stages if s["purpose"] == "researcher.extract")
     estimator = CostEstimator.load(PROFILE, PRICES)
     assert estimator.fixed_usd + extract_calls * estimator.per_question_usd == pytest.approx(measured)
 
 
 def test_the_estimate_grows_with_questions_and_high_uses_the_p95_ratio() -> None:
+    import yaml
+
     estimator = CostEstimator.load(PROFILE, PRICES)
     two, five = estimator.estimate(2), estimator.estimate(5)
     assert 0 < two.typical_usd < five.typical_usd
-    assert five.high_usd == pytest.approx(five.typical_usd * 0.2262 / 0.1511, abs=1e-3)
+    profile = yaml.safe_load(PROFILE.read_text())["modes"]["multi"]
+    ratio = profile["recorded_p95_usd"] / profile["recorded_mean_usd"]
+    assert five.high_usd == pytest.approx(five.typical_usd * ratio, abs=1e-3)
     assert estimator.estimate(0).typical_usd == pytest.approx(estimator.fixed_usd, abs=1e-4)
+
+
+def test_a_failover_stage_is_weighted_into_the_per_question_price(tmp_path: Path) -> None:
+    """A purpose served by two models (a failover) has two stages; the last one must not win."""
+    profile = tmp_path / "profile.yaml"
+    stage = "      - {{purpose: researcher.extract, model: {m}, calls_per_run: {c}, tokens_in_per_call: 1000000, " \
+            "tokens_out_per_call: 0}}\n"
+    profile.write_text("modes:\n  multi:\n    recorded_mean_usd: 1\n    recorded_p95_usd: 1\n"
+                       "    searches_per_run: 0\n    stages:\n"
+                       + stage.format(m="gpt-4.1", c=3) + stage.format(m="gpt-4.1-mini", c=1))
+    estimator = CostEstimator.load(profile, PRICES)
+    expected = (3 * PRICES.cost("gpt-4.1", 1_000_000, 0) + PRICES.cost("gpt-4.1-mini", 1_000_000, 0)) / 4
+    assert estimator.per_question_usd == pytest.approx(expected)
 
 
 def test_a_profile_without_an_extraction_stage_is_refused(tmp_path: Path) -> None:

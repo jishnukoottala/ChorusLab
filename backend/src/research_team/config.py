@@ -91,8 +91,10 @@ class Settings(BaseSettings):
     )
     openai_api_key: SecretStr | None = None
     openai_base_url: str | None = None
-    openai_model_strong: str = "gpt-4.1"
-    openai_model_fast: str = "gpt-4.1-mini"
+    # GPT-6 since 2026-12-10: terra as writer and luna as researcher beat gpt-4.1 / 4.1-mini on the same 12 topics
+    # (judge 95% vs 88% supported, 12/12 expectations met, $0.131 vs $0.156 per run). gpt-6.2-sol scored lower.
+    openai_model_strong: str = "gpt-6.1-terra"
+    openai_model_fast: str = "gpt-6-luna"
     anthropic_api_key: SecretStr | None = None
     # claude-sonnet-4-5 was retired 2026-11-30. claude-sonnet-5-5 rejects the forced tool_choice the adapter uses.
     anthropic_model_strong: str = "claude-sonnet-5"

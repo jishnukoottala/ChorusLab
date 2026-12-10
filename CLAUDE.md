@@ -46,7 +46,7 @@ Refresh "Where the project stands" below whenever a session changes the state (s
 
 | Task | Command |
 |---|---|
-| Backend tests | `cd backend && uv run pytest -q` (697 pass + 4 xfail, about 20 s, no network, no cost) |
+| Backend tests | `cd backend && uv run pytest -q` (699 pass + 4 xfail, about 20 s, no network, no cost) |
 | Backend lint + types | `cd backend && uv run ruff check . && uv run mypy src` (both must be clean) |
 | Frontend checks | `cd frontend && npm run typecheck && npm run lint` |
 | Browser E2E + WCAG scan | `cd frontend && PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` (50 pass, about 2 min) |
@@ -139,6 +139,10 @@ docs/           see "Read in this order"
 - Agents get today's date from the server (`RunContext.today`, UTC) through the `{{DATE_RULES}}` prompt snippet; an agent prompt
   rendered without `today=` fails fast. Without it the models used their training year ("... 2024") in searches. Reports start with
   "Published <date>".
+- OpenAI tiers are GPT-6 since 2026-12-10: `gpt-6.1-terra` (strong: writer) and `gpt-6-luna` (fast: researchers), chosen by a
+  12-topic eval against `gpt-4.1` and `gpt-6.2-sol` (`eval/results/openai-*`). GPT-6 models reason and the reasoning counts
+  against `max_completion_tokens`, so the OpenAI adapter adds `REASONING_HEADROOM_TOKENS` (2,048); without it luna cut off
+  about 1 researcher answer in 5. `config/cost_profile.yaml` still holds the gpt-4.1 usage: re-extract it from a multi+single eval.
 - `.env` sets `LLM_PROVIDER_ORDER` explicitly. A provider missing from that list is never built, even if its key is set.
 - Planner ids are renormalised to `q1`, `q2`, ... so tests must not assume the model's ids.
 - The single-agent baseline has **no critic**. Never compare critic verdicts across modes or treat them as accuracy; use the

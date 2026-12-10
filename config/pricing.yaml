@@ -15,6 +15,8 @@ models:            # USD per 1M tokens
   # pages. Both cost more past a long-prompt threshold (luna 272K, haiku-5-5 100K tokens); planner prompts are
   # about 1K tokens, far below it.
   gpt-6-luna:         {input_per_mtok: 0.10, output_per_mtok: 0.50}
+  gpt-6.1-terra:      {input_per_mtok: 1.00, output_per_mtok: 5.00}    # third-party lists 2026-12-10, see above
+  gpt-6.2-sol:        {input_per_mtok: 2.00, output_per_mtok: 10.00}   # third-party lists 2026-12-10, see above
   claude-sonnet-5:    {input_per_mtok: 2.00, output_per_mtok: 10.00}   # checked 2026-12-09
   claude-sonnet-4-5:  {input_per_mtok: 3.00, output_per_mtok: 15.00}   # retired 2026-11-30; kept to re-price old runs
   claude-haiku-4-5:   {input_per_mtok: 1.00, output_per_mtok: 5.00}

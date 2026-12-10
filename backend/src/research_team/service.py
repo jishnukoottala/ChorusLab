@@ -120,6 +120,11 @@ class RunService:
     def active_runs(self) -> int:
         return len(self._active)
 
+    def is_active(self, run_id: str) -> bool:
+        """True while the run's task is alive. A run shows its new status (paused, failed, ...) a moment before its
+        task ends, and approve or resume refuses it until then."""
+        return run_id in self._active
+
     # --- commands ----------------------------------------------------------------------
 
     async def start(self, request: RunRequest) -> RunRecord:

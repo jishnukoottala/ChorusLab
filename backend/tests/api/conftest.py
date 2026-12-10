@@ -57,14 +57,22 @@ class Api:
         """Poll until the run reaches one of `statuses` (and, when paused for review, at least plan round
         `after_round`: a revise sets the status to running only once its task starts)."""
         deadline = asyncio.get_running_loop().time() + timeout
+        service = self.app.state.container.service
         while True:
-            run = (await self.client.get(f"/api/runs/{run_id}")).json()
-            review_round = (run.get("review") or {}).get("round", 0)
-            if run["status"] in statuses and review_round >= after_round:
-                return run  # type: ignore[no-any-return]
+            response = await self.client.get(f"/api/runs/{run_id}")
+            if response.status_code == 429:  # polling hit the per-minute request limit: wait it out (slow CI)
+                await asyncio.sleep(1.0)
+            else:
+                run = response.json()
+                review_round = (run.get("review") or {}).get("round", 0)
+                # A run reports its new status (paused, failed, ...) just before its task ends, and approve or resume
+                # refuses it until then: on a slow machine the test must wait for the task too.
+                settled = run["status"] == "running" or not service.is_active(run_id)
+                if run["status"] in statuses and review_round >= after_round and settled:
+                    return run  # type: ignore[no-any-return]
             if asyncio.get_running_loop().time() > deadline:
-                raise AssertionError(f"run stuck in {run['status']}: {run.get('error')}")
-            await asyncio.sleep(0.02)
+                raise AssertionError(f"run {run_id} did not reach {statuses} in {timeout} s")
+            await asyncio.sleep(0.05)
 
 
 ApiFactory = Callable[..., Any]

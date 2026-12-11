@@ -40,16 +40,19 @@ class CostEstimator:
     @classmethod
     def load(cls, profile_file: Path, prices: PriceTable, mode: str = "multi") -> CostEstimator:
         profile = yaml.safe_load(profile_file.read_text())["modes"][mode]
-        fixed, extract_calls, per_extract = 0.0, 0.0, 0.0
+        fixed, extract_calls, extract_usd = 0.0, 0.0, 0.0
         for stage in profile["stages"]:
-            call = prices.cost(stage["model"], stage["tokens_in_per_call"], stage["tokens_out_per_call"])
+            cost = stage["calls_per_run"] * prices.cost(
+                stage["model"], stage["tokens_in_per_call"], stage["tokens_out_per_call"])
             if stage["purpose"] == PER_QUESTION_PURPOSE:
+                # A purpose can have several stages, one per model that served it (a failover): weight them.
                 extract_calls += stage["calls_per_run"]
-                per_extract = call
+                extract_usd += cost
             else:
-                fixed += stage["calls_per_run"] * call
+                fixed += cost
         if extract_calls <= 0:
             raise ValueError(f"{profile_file}: no {PER_QUESTION_PURPOSE} stage to price a sub-question with")
+        per_extract = extract_usd / extract_calls
         searches_per_question = profile["searches_per_run"] / extract_calls
         per_question = per_extract + searches_per_question * prices.tool_cost(SEARCH_TOOL)
         ratio = profile["recorded_p95_usd"] / profile["recorded_mean_usd"] if profile["recorded_mean_usd"] else 1.0

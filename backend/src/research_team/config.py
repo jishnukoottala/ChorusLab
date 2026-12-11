@@ -7,10 +7,11 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from research_team.core.domains import normalise_list
+from research_team.llm.types import parse_route
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ProviderName = Literal["openai", "anthropic", "gemini"]
@@ -90,16 +91,26 @@ class Settings(BaseSettings):
     )
     openai_api_key: SecretStr | None = None
     openai_base_url: str | None = None
-    openai_model_strong: str = "gpt-4.1"
-    openai_model_fast: str = "gpt-4.1-mini"
+    # GPT-6 since 2026-12-10: terra as writer and luna as researcher beat gpt-4.1 / 4.1-mini on the same 12 topics
+    # (judge 95% vs 88% supported, 12/12 expectations met, $0.131 vs $0.156 per run). gpt-6.2-sol scored lower.
+    openai_model_strong: str = "gpt-6.1-terra"
+    openai_model_fast: str = "gpt-6-luna"
     anthropic_api_key: SecretStr | None = None
-    anthropic_model_strong: str = "claude-sonnet-4-5"
+    # claude-sonnet-4-5 was retired 2026-11-30. claude-sonnet-5-5 rejects the forced tool_choice the adapter uses.
+    anthropic_model_strong: str = "claude-sonnet-5"
     anthropic_model_fast: str = "claude-haiku-4-5"
     google_gemini_api_key: SecretStr | None = None
     # Flash-lite for both tiers: gemini-3.8-flash was measured at ~55 s for a trivial prompt (2026-11-20),
     # which blows the 60 s gateway timeout. Raise GEMINI_MODEL_STRONG when capacity recovers.
     gemini_model_strong: str = "gemini-3.1-flash-lite"
     gemini_model_fast: str = "gemini-3.1-flash-lite"
+    # Who verifies the writer's claims: "provider[:model],..." in order. A different provider from the writer makes
+    # the check more independent. Blank = the normal LLM_PROVIDER_ORDER. A run pinned to one provider ignores it.
+    # Anthropic first (2026-12-10 eval: same accuracy as Gemini Hydrogen, faster, about 27% cheaper runs).
+    critic_route: str = "anthropic,gemini:gemini-4-hydrogen"
+    # Who writes and revises the research plan, in the same form. Planning is a short structured task, so it uses
+    # the newest cheap model of each provider (model lists checked 2026-12-10). Blank = the normal order.
+    planner_route: str = "openai:gpt-6-luna,anthropic:claude-haiku-5-5,gemini:gemini-3.1-flash-lite"
     llm_timeout_seconds: float = 60.0
     llm_max_retries: int = 2
     llm_requests_per_minute: int = 60  # per provider
@@ -165,6 +176,14 @@ class Settings(BaseSettings):
     def _blank_is_unset(cls, value: object) -> object:
         """`KEY=` in .env means 'not configured', not 'configured with an empty key'."""
         return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("critic_route", "planner_route")
+    @classmethod
+    def _valid_route(cls, value: str, info: ValidationInfo) -> str:
+        for step in parse_route(value):
+            if step.provider not in DEFAULT_PROVIDER_ORDER:
+                raise ValueError(f"{str(info.field_name).upper()} names unknown provider {step.provider!r}")
+        return value
 
     @property
     def langfuse_enabled(self) -> bool:

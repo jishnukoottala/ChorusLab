@@ -44,7 +44,7 @@ async def write_report(
     request = LLMRequest(
         purpose="writer.revise" if previous else "writer.draft",
         tier=ModelTier.STRONG,
-        system=load_prompt("writer"),
+        system=load_prompt("writer", today=deps.ctx.today),
         messages=(Message("user", "\n\n".join(parts)),),
         response_schema=DraftReport,
         max_output_tokens=4_000,

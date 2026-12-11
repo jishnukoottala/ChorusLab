@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date
 
 from research_team.agents.deps import Source
+from research_team.agents.prompts import format_date
 from research_team.agents.schemas import ClaimVerdict, DraftReport
 
 _MD_SPECIAL = re.compile(r"([\[\]\\`*_<>])")
@@ -29,10 +31,12 @@ class RenderedReport:
 
 
 def render_report(
-    draft: DraftReport, verdicts: dict[str, ClaimVerdict], sources: dict[str, Source]
+    draft: DraftReport, verdicts: dict[str, ClaimVerdict], sources: dict[str, Source], published: date
 ) -> RenderedReport:
+    """`published` is the server's date when the report is rendered: a reader of a saved or downloaded report can
+    tell how current "latest" in it was."""
     numbers: dict[str, int] = {}
-    lines = [f"# {_escape(draft.title)}", ""]
+    lines = [f"# {_escape(draft.title)}", "", f"_Published {format_date(published)}_", ""]
     flagged: list[tuple[str, str]] = []
     supported = 0
     for section in draft.sections:

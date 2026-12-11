@@ -5,17 +5,29 @@
 # !! Prices change. Check against https://openai.com/api/pricing,
 #    https://www.anthropic.com/pricing and https://ai.google.dev/pricing before trusting
 #    cost reports. !!
-as_of: "2026-11-19"
+as_of: "2026-12-09"
 currency: USD
 
 models:            # USD per 1M tokens
   gpt-4.1:            {input_per_mtok: 2.00, output_per_mtok: 8.00}
   gpt-4.1-mini:       {input_per_mtok: 0.40, output_per_mtok: 1.60}
-  claude-sonnet-4-5:  {input_per_mtok: 3.00, output_per_mtok: 15.00}
+  # The planner (PLANNER_ROUTE). Third-party price lists checked 2026-12-10, not yet against the providers' own
+  # pages. Both cost more past a long-prompt threshold (luna 272K, haiku-5-5 100K tokens); planner prompts are
+  # about 1K tokens, far below it.
+  gpt-6-luna:         {input_per_mtok: 0.10, output_per_mtok: 0.50}
+  gpt-6.1-terra:      {input_per_mtok: 1.00, output_per_mtok: 5.00}    # third-party lists 2026-12-10, see above
+  gpt-6.2-sol:        {input_per_mtok: 2.00, output_per_mtok: 10.00}   # third-party lists 2026-12-10, see above
+  claude-sonnet-5:    {input_per_mtok: 2.00, output_per_mtok: 10.00}   # checked 2026-12-09
+  claude-sonnet-4-5:  {input_per_mtok: 3.00, output_per_mtok: 15.00}   # retired 2026-11-30; kept to re-price old runs
   claude-haiku-4-5:   {input_per_mtok: 1.00, output_per_mtok: 5.00}
-  # Gemini: UNVERIFIED pessimistic estimates (could not confirm 3.x list prices; the key in use
-  # is on a free tier). Thinking tokens are billed as output and counted in tokens_out.
-  gemini-3.8-flash:        {input_per_mtok: 0.50, output_per_mtok: 3.00}
+  claude-haiku-5-5:   {input_per_mtok: 0.10, output_per_mtok: 0.50}   # the planner, see gpt-6-luna
+  # Gemini: Google's paid-tier list prices, checked 2026-12-09 (https://ai.google.dev/gemini-api/docs/pricing).
+  # Thinking tokens are billed as output and counted in tokens_out.
+  # gemini-3.8-flash is at launch price until 2026-12-31 and doubles to 1.50 / 7.50 on 2027-01-01: the higher
+  # rate is used here so budget reservations never under-count.
+  gemini-4-hydrogen:       {input_per_mtok: 1.50, output_per_mtok: 7.50}   # the critic (CRITIC_ROUTE)
+  gemini-3.8-flash:        {input_per_mtok: 1.50, output_per_mtok: 7.50}
+  gemini-3.5-flash-lite:   {input_per_mtok: 0.30, output_per_mtok: 2.50}
   gemini-3.1-flash-lite:   {input_per_mtok: 0.25, output_per_mtok: 1.50}
 
 # Used for any model missing above. Deliberately pessimistic so the budget guard

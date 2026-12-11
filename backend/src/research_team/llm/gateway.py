@@ -33,7 +33,7 @@ from research_team.llm.base import (
     ProviderErrorKind,
 )
 from research_team.llm.pricing import PriceTable, estimate_tokens
-from research_team.llm.types import AttemptRecord, LLMRequest, LLMResult, Message, ProviderResponse
+from research_team.llm.types import AttemptRecord, LLMRequest, LLMResult, Message, ProviderResponse, RouteStep
 from research_team.observability.tracing import NoopTracer, Tracer
 
 logger = logging.getLogger(__name__)
@@ -80,25 +80,40 @@ class LLMGateway:
     def health(self) -> list[dict[str, str]]:
         return [{"provider": s.provider.name, "circuit": s.breaker.state.value} for s in self._slots]
 
-    def _slots_for(self, ctx: RunContext | None) -> list[_ProviderSlot]:
-        """The failover chain for this call: everything, or only the provider the run is pinned to."""
+    def _chain_for(self, request: LLMRequest, ctx: RunContext | None) -> list[tuple[_ProviderSlot, str]]:
+        """The failover chain for this call, as (slot, model) pairs.
+
+        A run pinned to one provider uses only that provider (the pin wins over a request's route). Otherwise a
+        request's route picks the order and models; route providers without a key are skipped, and a route with
+        none configured falls back to the normal order. No route = every configured provider, in order.
+        """
         pinned = ctx.llm_provider if ctx is not None else None
-        if pinned is None:
-            return self._slots
-        slots = [s for s in self._slots if s.provider.name == pinned]
-        if not slots:
-            raise AllProvidersFailedError(
-                [ProviderError(pinned, ProviderErrorKind.AUTH, "provider is not configured")]
-            )
-        return slots
+        if pinned is not None:
+            slots = [s for s in self._slots if s.provider.name == pinned]
+            if not slots:
+                raise AllProvidersFailedError(
+                    [ProviderError(pinned, ProviderErrorKind.AUTH, "provider is not configured")]
+                )
+            return [(s, s.provider.model_for(request.tier)) for s in slots]
+        routed = [pair for step in request.route if (pair := self._resolve(step, request)) is not None]
+        if routed:
+            return routed
+        if request.route:
+            logger.warning("No provider in the route for %s is configured: using the normal order", request.purpose)
+        return [(s, s.provider.model_for(request.tier)) for s in self._slots]
+
+    def _resolve(self, step: RouteStep, request: LLMRequest) -> tuple[_ProviderSlot, str] | None:
+        slot = next((s for s in self._slots if s.provider.name == step.provider), None)
+        if slot is None:
+            return None
+        return slot, step.model or slot.provider.model_for(request.tier)
 
     async def generate(self, request: LLMRequest, ctx: RunContext | None = None) -> LLMResult:
         attempts: list[AttemptRecord] = []
         errors: list[ProviderError] = []
-        chain = self._slots_for(ctx)
-        for index, slot in enumerate(chain):
+        chain = self._chain_for(request, ctx)
+        for index, (slot, model) in enumerate(chain):
             name = slot.provider.name
-            model = slot.provider.model_for(request.tier)
             if not slot.breaker.allow_request():
                 err = ProviderError(name, ProviderErrorKind.CIRCUIT_OPEN, "circuit open, skipped")
             else:
@@ -121,7 +136,7 @@ class LLMGateway:
                     payload={
                         "purpose": request.purpose,
                         "from": name,
-                        "to": chain[index + 1].provider.name,
+                        "to": chain[index + 1][0].provider.name,
                         "error_kind": err.kind,
                         "error": str(err)[:500],
                     },

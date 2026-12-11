@@ -120,6 +120,11 @@ class RunService:
     def active_runs(self) -> int:
         return len(self._active)
 
+    def is_active(self, run_id: str) -> bool:
+        """True while the run's task is alive. A run shows its new status (paused, failed, ...) a moment before its
+        task ends, and approve or resume refuses it until then."""
+        return run_id in self._active
+
     # --- commands ----------------------------------------------------------------------
 
     async def start(self, request: RunRequest) -> RunRecord:
@@ -226,6 +231,12 @@ class RunService:
             handle.cancel_event.set()
             if handle.task is not None:
                 handle.task.cancel()
+                await asyncio.gather(handle.task, return_exceptions=True)
+                self._active.pop(run_id, None)  # a task cancelled while saving its end never removes itself
+            # The task may have saved its last status (a paused plan, say) just before the cancel reached it:
+            # the person asked to cancel, so a run that did not end on its own ends cancelled.
+            if (await self._require(run_id)).status not in TERMINAL:
+                await self._repo.update(run_id, status="cancelled", finished_at=datetime.now(UTC))
             return
         if run.status in TERMINAL:
             raise RunConflictError(f"run is already {run.status}")
@@ -358,7 +369,7 @@ class RunService:
 
     async def _run_single(self, deps: AgentDeps, topic: str) -> tuple[str, dict[str, Any]]:
         draft, sources, verdicts = await run_single_agent(deps, topic)
-        rendered = render_report(draft, verdicts, sources)
+        rendered = render_report(draft, verdicts, sources, deps.ctx.today)
         state = {"draft": draft.model_dump(), "verdicts": [v.model_dump() for v in verdicts.values()],
                  "sources": {sid: s.model_dump() for sid, s in sources.items()},
                  "citations": rendered.citation_numbers, "report_markdown": rendered.markdown, "revisions": 0}
@@ -374,7 +385,7 @@ class RunService:
             return {"plan": values.get("plan")}
         sources = {sid: Source.model_validate(s) for sid, s in values.get("sources", {}).items()}
         verdicts = {v["claim_id"]: ClaimVerdict.model_validate(v) for v in values.get("verdicts", [])}
-        rendered = render_report(DraftReport.model_validate(values["draft"]), verdicts, sources)
+        rendered = render_report(DraftReport.model_validate(values["draft"]), verdicts, sources, self.clock().date())
         values.update(report_markdown=rendered.markdown, citations=rendered.citation_numbers)
         return {"plan": values.get("plan"), **self._report_fields(values)}
 

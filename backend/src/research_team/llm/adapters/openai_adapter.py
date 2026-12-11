@@ -18,6 +18,11 @@ from research_team.llm.base import (
 from research_team.llm.schema import to_json_schema
 from research_team.llm.types import LLMRequest, ModelTier, ProviderResponse
 
+# GPT-6 models (gpt-6-luna, gpt-6.1-terra, ...) reason before answering, and the hidden reasoning tokens count against
+# max_completion_tokens. Without headroom gpt-6-luna cut off about one researcher answer in five (eval 2026-12-10).
+# Reasoning tokens are billed as output and are already in usage.completion_tokens. Harmless for gpt-4.1: it is a cap.
+REASONING_HEADROOM_TOKENS = 2_048
+
 
 class OpenAIProvider:
     name = "openai"
@@ -63,7 +68,7 @@ class OpenAIProvider:
             response = await self._client.chat.completions.create(
                 model=model,
                 messages=messages,
-                max_completion_tokens=request.max_output_tokens,
+                max_completion_tokens=request.max_output_tokens + REASONING_HEADROOM_TOKENS,
                 **extra,
             )
         except openai.APITimeoutError as exc:  # subclass of APIConnectionError: keep first

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import Any
 
 import httpx
 from pydantic import SecretStr
@@ -105,6 +106,28 @@ async def test_cancel_running_run(make_api: ApiFactory) -> None:
     await api.client.post(f"/api/runs/{run_id}/cancel")
     run = await api.wait_for(run_id, "cancelled")
     assert run["finished_at"] is not None
+
+
+async def test_cancel_lands_while_the_run_is_saving_its_end(make_api: ApiFactory) -> None:
+    """A cancel that reached the task while it saved its final status used to abort the save: the run stayed
+    'running' and never ended (test_cancel_running_run on CI, 2026-12-10). A slow save holds that moment open."""
+    api = await make_api()
+    service = api.app.state.container.service
+    repo = service._repo
+    original, saving = repo.update, asyncio.Event()
+
+    async def slow_update(run_id: str, **fields: Any) -> None:
+        if fields.get("status") in ("completed", "completed_with_warnings"):
+            saving.set()
+            await asyncio.sleep(0.5)
+        await original(run_id, **fields)
+
+    repo.update = slow_update
+    run_id = (await api.client.post("/api/runs", json=TOPIC)).json()["id"]
+    await asyncio.wait_for(saving.wait(), 5)
+    assert (await api.client.post(f"/api/runs/{run_id}/cancel")).status_code < 300
+    run = await api.wait_for(run_id, "cancelled")
+    assert run["finished_at"] is not None and not service.is_active(run_id)
 
 
 async def test_run_creation_rate_limit(make_api: ApiFactory) -> None:

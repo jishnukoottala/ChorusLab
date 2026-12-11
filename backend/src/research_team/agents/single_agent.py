@@ -28,7 +28,7 @@ async def run_single_agent(
         request = LLMRequest(
             purpose="single_agent.step",
             tier=ModelTier.STRONG,
-            system=load_prompt("single_agent", MAX_SEARCHES=max_searches),
+            system=load_prompt("single_agent", today=deps.ctx.today, MAX_SEARCHES=max_searches),
             messages=(Message("user", f"Topic: {wrap_user_input('topic', topic)}\n"
                                       f"Searches used: {step_number - 1}/{max_searches}\n"
                                       f"Sources gathered so far:\n{gathered}"),),

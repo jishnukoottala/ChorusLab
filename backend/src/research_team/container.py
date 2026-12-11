@@ -25,6 +25,7 @@ from research_team.input_gate import InputGate
 from research_team.llm.factory import build_gateway
 from research_team.llm.gateway import LLMGateway
 from research_team.llm.pricing import PriceTable
+from research_team.llm.types import parse_route
 from research_team.observability.tracing import Tracer, build_tracer
 from research_team.persistence.repository import RunRepository, create_engine
 from research_team.service import RunService
@@ -135,6 +136,8 @@ async def open_container(settings: Settings, overrides: ContainerOverrides | Non
             search_results_per_query=settings.search_results_per_query,
             max_sources_per_question=settings.max_sources_per_question,
             plan_max_rounds=settings.plan_max_rounds,
+            critic_route=parse_route(settings.critic_route),
+            planner_route=parse_route(settings.planner_route),
         )
 
         def deps_factory(ctx: RunContext, config: AgentConfig) -> AgentDeps:

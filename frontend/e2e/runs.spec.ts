@@ -173,4 +173,6 @@ test("an API that predates the spend ceilings does not break the dashboard", asy
   await expect(page.getByRole("heading", { name: "Research runs" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Spend ceilings" })).toHaveCount(0);
   expect(pageErrors).toEqual([]);
+  // The dashboard polls the status; a poll still in the handler when the test ends would fail on a disposed response.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });

@@ -14,7 +14,7 @@ import pytest
 from pydantic import BaseModel
 
 from research_team.llm.adapters.anthropic_adapter import AnthropicProvider
-from research_team.llm.adapters.openai_adapter import OpenAIProvider
+from research_team.llm.adapters.openai_adapter import REASONING_HEADROOM_TOKENS, OpenAIProvider
 from research_team.llm.base import ProviderError, ProviderErrorKind
 from research_team.llm.types import LLMRequest, Message, ModelTier
 
@@ -80,6 +80,13 @@ async def test_openai_structured_request_and_response() -> None:
     assert sent["temperature"] == 0.1
     assert (response.tokens_in, response.tokens_out) == (12, 7)
     assert Verdict.model_validate_json(response.text).ok
+
+
+async def test_openai_leaves_room_for_reasoning_tokens() -> None:
+    rec = Recorder(httpx2.Response(200, json=openai_body("hi")))
+    request = req()
+    await openai(rec).complete(request, "strong-model")
+    assert rec.bodies[0]["max_completion_tokens"] == request.max_output_tokens + REASONING_HEADROOM_TOKENS
 
 
 async def test_openai_omits_temperature_when_unset() -> None:

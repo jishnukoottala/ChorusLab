@@ -47,6 +47,7 @@ def build_app(database_path: Path, llm_delay: float = LLM_DELAY_SECONDS) -> Fast
         rate_limit_requests_per_minute=10_000,
         openai_api_key=None, anthropic_api_key=None, tavily_api_key=None,
         langfuse_public_key=None, langfuse_secret_key=None,
+        planner_route="",  # the fake provider is named "openai": keep its fake model and price
     )
     provider = FakeProvider("openai", default=research_llm(), delay=llm_delay)
     gateway = LLMGateway([provider], PRICING, policy=GatewayPolicy(

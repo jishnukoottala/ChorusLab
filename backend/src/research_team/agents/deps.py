@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from research_team.core.context import RunContext
 from research_team.llm.gateway import LLMGateway
+from research_team.llm.types import RouteStep
 from research_team.observability.tracing import Tracer
 from research_team.tools.fetch import PageFetcher
 from research_team.tools.instrument import ToolInstrumentation
@@ -25,6 +26,8 @@ class AgentConfig:
     require_plan_approval: bool = False
     plan_max_rounds: int = DEFAULT_PLAN_MAX_ROUNDS  # planner revisions per run during plan review (ADR-008)
     single_agent_max_searches: int = 4
+    critic_route: tuple[RouteStep, ...] = ()  # empty = the normal provider order
+    planner_route: tuple[RouteStep, ...] = ()  # empty = the normal provider order
 
 
 @dataclass

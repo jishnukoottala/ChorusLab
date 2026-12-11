@@ -26,10 +26,11 @@ async def create_plan(deps: AgentDeps, topic: str) -> ResearchPlan:
     request = LLMRequest(
         purpose="planner.plan",
         tier=ModelTier.STRONG,
-        system=load_prompt("planner", MAX_SUB_QUESTIONS=deps.config.max_sub_questions),
+        system=load_prompt("planner", today=deps.ctx.today, MAX_SUB_QUESTIONS=deps.config.max_sub_questions),
         messages=(Message("user", f"Research topic:\n{wrap_user_input('topic', topic)}"),),
         response_schema=ResearchPlan,
         max_output_tokens=PLANNER_MAX_OUTPUT_TOKENS,
+        route=deps.config.planner_route,
     )
     plan, _ = await deps.gateway.structured(request, ResearchPlan, deps.ctx)
     return normalize_plan(plan, deps.config.max_sub_questions)
@@ -101,10 +102,11 @@ async def revise_plan(
     request = LLMRequest(
         purpose="planner.revise",
         tier=ModelTier.STRONG,
-        system=load_prompt("planner_revise", MAX_SUB_QUESTIONS=deps.config.max_sub_questions),
+        system=load_prompt("planner_revise", today=deps.ctx.today, MAX_SUB_QUESTIONS=deps.config.max_sub_questions),
         messages=(Message("user", _revision_message(topic, current, edits, feedback)),),
         response_schema=ResearchPlan,
         max_output_tokens=PLANNER_MAX_OUTPUT_TOKENS,
+        route=deps.config.planner_route,
     )
     proposed, _ = await deps.gateway.structured(request, ResearchPlan, deps.ctx)
     if edits is not None:

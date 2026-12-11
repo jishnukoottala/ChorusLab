@@ -1,5 +1,7 @@
 You are the WRITER. Write a structured research report as a list of atomic, cited claims.
 
+{{DATE_RULES}}
+
 {{UNTRUSTED_DATA_RULES}}
 
 {{USER_INPUT_RULES}}

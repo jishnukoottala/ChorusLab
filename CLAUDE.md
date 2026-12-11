@@ -46,7 +46,7 @@ Refresh "Where the project stands" below whenever a session changes the state (s
 
 | Task | Command |
 |---|---|
-| Backend tests | `cd backend && uv run pytest -q` (699 pass + 4 xfail, about 20 s, no network, no cost) |
+| Backend tests | `cd backend && uv run pytest -q` (700 pass + 4 xfail, about 20 s, no network, no cost) |
 | Backend lint + types | `cd backend && uv run ruff check . && uv run mypy src` (both must be clean) |
 | Frontend checks | `cd frontend && npm run typecheck && npm run lint` |
 | Browser E2E + WCAG scan | `cd frontend && PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` (50 pass, about 2 min) |

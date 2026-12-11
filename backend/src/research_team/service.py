@@ -231,6 +231,12 @@ class RunService:
             handle.cancel_event.set()
             if handle.task is not None:
                 handle.task.cancel()
+                await asyncio.gather(handle.task, return_exceptions=True)
+                self._active.pop(run_id, None)  # a task cancelled while saving its end never removes itself
+            # The task may have saved its last status (a paused plan, say) just before the cancel reached it:
+            # the person asked to cancel, so a run that did not end on its own ends cancelled.
+            if (await self._require(run_id)).status not in TERMINAL:
+                await self._repo.update(run_id, status="cancelled", finished_at=datetime.now(UTC))
             return
         if run.status in TERMINAL:
             raise RunConflictError(f"run is already {run.status}")

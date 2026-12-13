@@ -61,10 +61,13 @@ export interface ResearchPlan {
 
 export type Verdict = "supported" | "unsupported" | "insufficient_evidence";
 
+export type VerdictCode = "no_citation" | "quote_not_found" | "not_supported" | "insufficient_evidence";
+
 export interface ClaimVerdict {
   claim_id: string;
   verdict: Verdict;
   reason: string;
+  code?: VerdictCode | null; // why it is not supported (ADR-009 part B); absent on runs from before
 }
 
 export interface Claim {
@@ -72,6 +75,58 @@ export interface Claim {
   text: string;
   citations: string[];
   quote: string;
+  answers?: string[]; // question ids the writer tagged
+}
+
+/** The report check (ADR-009 part B, FR-18). Mirrors `agents/assessment.py`. */
+export type QuestionStatus = "answered" | "partial" | "missing";
+export type ClaimSeverity = "unsupported" | "weak" | "info" | "ok";
+export type SourceRating = "high" | "medium" | "low" | "unknown";
+export type AgeBucket = "last_year" | "one_to_three_years" | "older_than_three_years" | "undated";
+
+export interface QuestionCheck {
+  id: string;
+  question: string;
+  status: QuestionStatus;
+  rule_status: QuestionStatus;
+  judge_status: QuestionStatus | null;
+  reason: string;
+  claim_ids: string[];
+}
+
+export interface ClaimCheck {
+  claim_id: string;
+  answers: string[];
+  flags: string[];
+  severity: ClaimSeverity;
+}
+
+export interface SectionCheck {
+  heading: string;
+  claims: number;
+  relevance: "core" | "useful" | "off_target" | null;
+  reason: string;
+  moved_to_appendix: boolean;
+}
+
+export interface SourceCheck {
+  id: string;
+  domain: string;
+  type: string;
+  type_label: string;
+  rating: SourceRating;
+  published: string | null;
+  age: AgeBucket;
+}
+
+export interface Assessment {
+  questions: QuestionCheck[];
+  coverage: { answered: number; partial: number; missing: number; total: number };
+  claims: ClaimCheck[];
+  sections: SectionCheck[];
+  sources: SourceCheck[];
+  mix: { by_rating: Record<SourceRating, number>; by_age: Record<AgeBucket, number> };
+  judge: { ran: boolean; route: string[]; calibrated: boolean; skipped_reason: string | null; note: string | null };
 }
 
 export interface DraftReport {
@@ -95,6 +150,7 @@ export interface RunResult {
   draft: DraftReport | null;
   version?: number; // which report version this is (ADR-009); absent on reports from before versions were kept
   new_claims?: string[]; // claim ids new since the previous version
+  assessment?: Assessment | null; // multi-agent reports from part B on (ADR-009)
 }
 
 export interface Run {

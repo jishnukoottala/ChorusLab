@@ -14,7 +14,7 @@ test("a multi-agent run streams a live trace and ends in a verified, cited repor
 
   // Terminal state: report, citations and per-claim verification.
   await expect(page.getByText("Completed", { exact: true })).toBeVisible();
-  const report = page.getByRole("region", { name: "Report" });
+  const report = page.getByRole("region", { name: "Report", exact: true });
   await expect(report.getByRole("heading", { name: "Vector databases" })).toBeVisible();
   await expect(report.getByRole("link", { name: /Title for/ }).first()).toHaveAttribute("rel", /noopener/);
   await expect(page.getByRole("link", { name: "Download Markdown" })).toBeVisible();
@@ -72,7 +72,7 @@ test("a run stopped by its cost limit says so in words, and the raw message stay
 test("the single-agent baseline also produces a report", async ({ page }) => {
   await startRun(page, "Baseline topic", { single: true });
   await expect(page.getByText(/Completed/)).toBeVisible();
-  await expect(page.getByRole("region", { name: "Report" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Report", exact: true })).toBeVisible();
 });
 
 test("a topic that reads as instructions to an AI is refused with a reason and starts no run", async ({ page }) => {

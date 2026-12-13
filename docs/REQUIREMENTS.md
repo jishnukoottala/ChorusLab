@@ -49,8 +49,11 @@ private/internal document ingestion, Redis, paywalled content. **No private or i
 | FR-13 | Download report as Markdown | Must |
 | FR-14 | Evaluation harness: N-metric scorecard over a golden dataset, single vs multi-agent | Must |
 | FR-15 | Multi-provider LLM gateway: OpenAI primary, Anthropic fallback, same provider-neutral request | Must |
-| FR-16 | PDF export | Could |
+| FR-16 | PDF export | Should (owner decision 2026-12-13, ADR-009) |
 | FR-17 | Cross-run research memory (source cache) | Could |
+| FR-18 | **Report check** after the critic: per-question status (answered, partial, missing) and coverage, machine-readable claim flags, source type, rating and date mix, relevance of each section to the question and intent (off-target moved to an appendix), shown in an evidence panel (`docs/plans/report-trust-and-intent.md`) | Should (owner decision 2026-12-13) |
+| FR-19 | **Intent and audience** chosen at run start steer the planner, the writer's outline and the relevance check; downloads in Markdown, PDF, XLSX and CSV (PowerPoint deferred) | Should (owner decision 2026-12-13) |
+| FR-20 | **"Not what I needed"**: on a finished run the person names what is missing; a gap plan (at most 3 questions) is shown with its cost, then only the gaps are researched and the report revised, at most 2 rounds with an own cap per round; every version is kept | Should (owner decision 2026-12-13) |
 
 ## 5. Non-functional requirements
 
@@ -83,6 +86,8 @@ private/internal document ingestion, Redis, paywalled content. **No private or i
 | BR-04 | When a budget limit is reached, the best available draft is kept and the run ends `budget_exceeded`. |
 | BR-05 | Routing decisions (what runs next) are made by code from structured verdicts, never by free text from an LLM. |
 | BR-06 | Plan approval must happen before any research spend. Research runs only on a plan the person has seen (approve never accepts a plan sent by the client). |
+| BR-07 | A follow-up round spends nothing on research before the person approves its gap plan, and never spends more than its own round cap. |
+| BR-08 | No numeric report quality score is shown until the model judgments behind it agree with human labels at 0.8 or better. |
 
 ## 7. User stories
 

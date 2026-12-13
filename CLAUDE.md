@@ -30,6 +30,7 @@ Do NOT scan the repo or read whole docs to orient. Development spans many sessio
 | Risks | `docs/RISK_REGISTER.md` |
 | Task status (T-nn) or requirement (FR/NFR) | `grep -n "T-nn" docs/PROGRESS.md` (section 5 backlog, section 4 requirements) |
 | Plan review, approval, re-plan, expiry (T-69 to T-76) | `docs/plans/plan-review.md`, ADR-008 |
+| Report check, intent, exports, "not what I needed" follow-ups (T-77 to T-94, approved, not built) | `docs/plans/report-trust-and-intent.md`, ADR-009 |
 | Search control, Tavily, domain lists, content policy, prompt-injection gate (T-60 to T-68) | `docs/plans/search-control-and-input-hardening.md`, `config/content_policy.yaml`, ADR-006, ADR-007 |
 
 Refresh "Where the project stands" below whenever a session changes the state (same commit as `PROGRESS.md`).

@@ -28,6 +28,12 @@ class ResearchState(TypedDict, total=False):
     report_markdown: str
     citations: dict[str, int]  # source_id -> citation number in the rendered report
     outcome: str  # completed | completed_with_warnings | rejected
+    # Follow-up rounds (ADR-009): a finished run's thread is invoked again with `followup_request`.
+    followup_request: dict[str, Any] | None  # the screened request; cleared when the round ends
+    followup_plan: dict[str, Any] | None  # the gap plan shown to the person
+    followup_decision: dict[str, Any] | None  # approve | reject, from the interrupt
+    followup_round: int  # 1, 2, ...: set by the service with the request
+    followup_drafted: bool  # the writer has revised the draft for this round's request (later writes are revisions)
 
 
 class ResearchTask(TypedDict):

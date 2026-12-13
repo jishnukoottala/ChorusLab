@@ -18,10 +18,13 @@ import unicodedata
 
 from research_team.agents.schemas import (
     MAX_FEEDBACK_CHARS,
+    MAX_FOLLOWUP_ITEMS,
+    MAX_FOLLOWUP_TEXT_CHARS,
     MAX_OUTLINE_ITEM_CHARS,
     MAX_QUERY_CHARS,
     MAX_QUESTION_CHARS,
     MAX_RATIONALE_CHARS,
+    FollowupRequest,
     ResearchPlan,
     SubQuestion,
 )
@@ -173,3 +176,25 @@ class InputGate:
     def screen_feedback(self, text: str) -> str:
         """A person's note to the planner during plan review (ADR-008): the same screening as a topic."""
         return self._screen(text, "feedback", MAX_FEEDBACK_CHARS)
+
+    def screen_followup(self, request: FollowupRequest) -> FollowupRequest:
+        """A "Not what I needed" request (ADR-009): every part screened and length-capped, blanks dropped."""
+        def each(items: list[str], field: str, max_chars: int) -> list[str]:
+            if len(items) > MAX_FOLLOWUP_ITEMS:
+                raise InputRejected("too_many", field, "",
+                                    f"Ask for at most {MAX_FOLLOWUP_ITEMS} {field.split('_')[-1]}.")
+            return [self._screen(item, f"{field}[{i}]", max_chars) for i, item in enumerate(items) if item.strip()]
+
+        def one(text: str | None, field: str, max_chars: int) -> str | None:
+            return self._screen(text, field, max_chars) if text and text.strip() else None
+
+        screened = FollowupRequest(
+            missing_questions=each(request.missing_questions, "missing_questions", MAX_FOLLOWUP_TEXT_CHARS),
+            missing_sections=each(request.missing_sections, "missing_sections", MAX_OUTLINE_ITEM_CHARS),
+            angle=one(request.angle, "angle", MAX_FOLLOWUP_TEXT_CHARS),
+            note=one(request.note, "note", MAX_FEEDBACK_CHARS),
+        )
+        if screened.is_empty():
+            raise InputRejected("empty", "followup", "",
+                                "Say what is missing: a question, a section, an angle or a note.")
+        return screened

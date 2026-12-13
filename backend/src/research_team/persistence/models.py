@@ -51,6 +51,9 @@ class RunRecord(Base):
     user_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("users.id", name="fk_runs_user_id_users"), nullable=True)
     require_plan_approval: Mapped[bool] = mapped_column(default=False)
+    # What the report is for and who reads it (ADR-009 part C, FR-19). Stored now; used once intent is built (T-89).
+    intent: Mapped[str] = mapped_column(String(24), default="general", server_default="general")
+    audience: Mapped[str | None] = mapped_column(Text, nullable=True)
     limits: Mapped[dict[str, Any]] = mapped_column(PortableJSON)
     plan: Mapped[dict[str, Any] | None] = mapped_column(PortableJSON, nullable=True)
     report_markdown: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -81,4 +84,22 @@ class RunEventRecord(Base):
     tokens_in: Mapped[int] = mapped_column(Integer, default=0)
     tokens_out: Mapped[int] = mapped_column(Integer, default=0)
     cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ReportVersionRecord(Base):
+    """Every report a run has produced (ADR-009): the first, then one per follow-up round. `runs.report_markdown` and
+    `runs.result` keep holding the latest, so the run list and detail read one row."""
+
+    __tablename__ = "report_versions"
+    __table_args__ = (UniqueConstraint("run_id", "version", name="uq_report_versions_run_version"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    trigger: Mapped[str] = mapped_column(String(16))  # initial | followup
+    request: Mapped[dict[str, Any] | None] = mapped_column(PortableJSON, nullable=True)  # the screened request
+    report_markdown: Mapped[str] = mapped_column(Text)
+    result: Mapped[dict[str, Any]] = mapped_column(PortableJSON)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)  # the run's spend when this version was saved
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -7,8 +7,10 @@ import { emptyOnAllowedSites, isMilestone, isTerminal, sumUsage } from "@/lib/fo
 import { useRunEvents } from "@/lib/use-run-events";
 import { usePolling } from "@/lib/use-polling";
 import { ClaimVerification } from "./claim-verification";
+import { FollowupForm } from "./followup-form";
+import { FollowupReview } from "./followup-review";
 import { PlanReview } from "./plan-review";
-import { ReportView } from "./report-view";
+import { ReportVersions } from "./report-versions";
 import { RunHeader } from "./run-header";
 import { TraceTimeline } from "./trace-timeline";
 import { UsagePanel } from "./usage-panel";
@@ -17,7 +19,9 @@ import { Card, ErrorMessage, Notice } from "./ui";
 const SAFETY_REFRESH_MS = 15_000;
 
 export function RunView({ runId }: { runId: string }) {
-  const { events, state } = useRunEvents(runId);
+  // Bumped when a finished run starts a follow-up round, which re-opens the ended trace stream.
+  const [generation, setGeneration] = useState(0);
+  const { events, state } = useRunEvents(runId, generation);
   const { data: run, error, refresh } = usePolling(() => api.getRun(runId), SAFETY_REFRESH_MS);
 
   // Re-fetch the run whenever the trace reports something that changes what we display.
@@ -41,6 +45,9 @@ export function RunView({ runId }: { runId: string }) {
   if (!run) return <p className="text-sm text-fg-muted">Loading run…</p>;
 
   const awaiting = run.status === "awaiting_approval";
+  const gapPlan = awaiting ? run.followup?.pending_plan : null;
+  // A follow-up round is under way: the report shown is the previous version until the new one is ready.
+  const followupRunning = Boolean(run.report_markdown) && (run.status === "running" || run.status === "pending");
   const revising = revisingFrom !== null && !awaiting && !isTerminal(run.status);
   const announcement = revising
     ? "The planner is revising your plan."
@@ -75,6 +82,12 @@ export function RunView({ runId }: { runId: string }) {
           <p aria-live="polite" className="sr-only">
             {announcement}
           </p>
+          {gapPlan && run.followup && (
+            <FollowupReview key={run.followup.round} runId={run.id} plan={gapPlan} followup={run.followup} onDecided={() => void refresh()} />
+          )}
+          {followupRunning && (
+            <Notice>A follow-up is being researched. The report below is the previous version until the new one is ready.</Notice>
+          )}
           {awaiting && run.plan && run.review && (
             <PlanReview
               key={run.review.round}
@@ -111,7 +124,34 @@ export function RunView({ runId }: { runId: string }) {
               <ErrorMessage>{run.error}</ErrorMessage>
             </Card>
           )}
-          {run.report_markdown && <ReportView runId={run.id} markdown={run.report_markdown} />}
+          {run.report_markdown && (
+            <ReportVersions
+              runId={run.id}
+              markdown={run.report_markdown}
+              versions={run.versions}
+              newClaims={run.result?.new_claims?.length ?? 0}
+            />
+          )}
+          {run.report_markdown && run.followup?.can_request && (
+            <FollowupForm
+              key={run.followup.round}
+              runId={run.id}
+              followup={run.followup}
+              onSent={() => {
+                setGeneration((g) => g + 1);
+                void refresh();
+              }}
+            />
+          )}
+          {run.report_markdown && run.followup && !run.followup.can_request && run.followup.round >= run.followup.max_rounds && isTerminal(run.status) && (
+            <p className="text-sm text-fg-muted">
+              This run has used its {run.followup.max_rounds} follow-ups.{" "}
+              <Link href="/" className="underline">
+                Start a new run
+              </Link>{" "}
+              to research further.
+            </p>
+          )}
           {excludedSources > 0 && (
             <Notice>
               {excludedSources} source{excludedSources === 1 ? " was" : "s were"} left out because the text looked like instructions to an

@@ -7,13 +7,20 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from research_team.agents.schemas import MAX_FEEDBACK_CHARS, MAX_OUTLINE_ITEMS, MAX_QUERIES_PER_QUESTION, ResearchPlan
+from research_team.agents.schemas import (
+    MAX_FEEDBACK_CHARS,
+    MAX_FOLLOWUP_TEXT_CHARS,
+    MAX_OUTLINE_ITEMS,
+    MAX_QUERIES_PER_QUESTION,
+    FollowupRequest,
+    ResearchPlan,
+)
 from research_team.config import ProviderName
 from research_team.core.domains import DomainError, normalise_list
 from research_team.cost_estimate import CostEstimator
 from research_team.input_gate import MAX_TOPIC_CHARS, MIN_TOPIC_CHARS
-from research_team.persistence.models import RunRecord
-from research_team.service import PlanReviewState
+from research_team.persistence.models import ReportVersionRecord, RunRecord
+from research_team.service import FollowupState, PlanReviewState
 
 
 class LimitsIn(BaseModel):
@@ -94,6 +101,28 @@ class PlanDecisionIn(BaseModel):
         return self
 
 
+class FollowupIn(BaseModel):
+    """"Not what I needed" (ADR-009): what is missing, in four optional parts, at least one given. The input gate
+    enforces the per-item limits with readable messages; these bounds only cap the request body."""
+
+    model_config = ConfigDict(extra="forbid")
+    missing_questions: list[str] = Field(default_factory=list, max_length=10)
+    missing_sections: list[str] = Field(default_factory=list, max_length=10)
+    angle: str | None = Field(default=None, max_length=4 * MAX_FOLLOWUP_TEXT_CHARS)
+    note: str | None = Field(default=None, max_length=4 * MAX_FEEDBACK_CHARS)
+
+    @field_validator("missing_questions", "missing_sections")
+    @classmethod
+    def _bounded_items(cls, value: list[str]) -> list[str]:
+        if any(len(item) > 4 * MAX_FOLLOWUP_TEXT_CHARS for item in value):
+            raise ValueError("an item is far too long")
+        return value
+
+    def to_request(self) -> FollowupRequest:
+        return FollowupRequest(missing_questions=self.missing_questions, missing_sections=self.missing_sections,
+                               angle=self.angle, note=self.note)
+
+
 class EstimateOut(BaseModel):
     typical_usd: float  # for the plan as shown
     high_usd: float
@@ -126,6 +155,50 @@ class PlanReviewOut(BaseModel):
                                  spent_usd=round(run.cost_usd, 6),
                                  cap_usd=float(run.limits.get("max_cost_usd", 0.0))),
         )
+
+
+class FollowupOut(BaseModel):
+    """Follow-up rounds on this run (ADR-009). `pending_plan` and `estimate` only while a gap plan awaits an answer."""
+
+    round: int  # approved rounds so far
+    max_rounds: int
+    can_request: bool
+    cap_usd: float  # each round's own allowance
+    pending_plan: dict[str, Any] | None = None
+    estimate: EstimateOut | None = None
+    awaiting_since: datetime | None = None
+    expires_at: datetime | None = None
+    server_time: datetime | None = None
+
+    @classmethod
+    def of(cls, state: FollowupState, run: RunRecord, estimator: CostEstimator, now: datetime) -> FollowupOut:
+        estimate = None
+        if state.pending_plan is not None:
+            questions = len(state.pending_plan.get("sub_questions", []))
+            cost = estimator.estimate(questions)
+            cap = float(run.limits.get("max_cost_usd", 0.0))
+            # Shown against the round's own allowance: spent and cap both count from the round's start.
+            start = max(0.0, cap - state.cap_usd)
+            estimate = EstimateOut(typical_usd=min(cost.typical_usd, state.cap_usd),
+                                   high_usd=min(cost.high_usd, state.cap_usd),
+                                   per_question_usd=round(estimator.per_question_usd, 6),
+                                   spent_usd=round(max(0.0, run.cost_usd - start), 6), cap_usd=state.cap_usd)
+        return cls(round=state.round, max_rounds=state.max_rounds, can_request=state.can_request,
+                   cap_usd=state.cap_usd, pending_plan=state.pending_plan, estimate=estimate,
+                   awaiting_since=state.awaiting_since, expires_at=state.expires_at,
+                   server_time=now if state.pending_plan is not None else None)
+
+
+class VersionOut(BaseModel):
+    version: int
+    trigger: str  # initial | followup
+    created_at: datetime
+    cost_usd: float  # the run's spend when this version was saved
+
+    @classmethod
+    def of(cls, record: ReportVersionRecord) -> VersionOut:
+        return cls(version=record.version, trigger=record.trigger, created_at=record.created_at,
+                   cost_usd=record.cost_usd)
 
 
 class UsageOut(BaseModel):
@@ -170,11 +243,14 @@ class RunDetailOut(RunOut):
     report_markdown: str | None
     result: dict[str, Any] | None
     review: PlanReviewOut | None = None  # only while the run awaits plan approval
+    followup: FollowupOut | None = None  # multi-agent runs only
+    versions: list[VersionOut] = Field(default_factory=list)
 
     @classmethod
-    def of(cls, run: RunRecord, review: PlanReviewOut | None = None) -> RunDetailOut:
+    def of(cls, run: RunRecord, review: PlanReviewOut | None = None, followup: FollowupOut | None = None,
+           versions: list[VersionOut] | None = None) -> RunDetailOut:
         return cls(**RunOut.of(run).model_dump(), report_markdown=run.report_markdown, result=run.result,
-                   review=review)
+                   review=review, followup=followup, versions=versions or [])
 
 
 class RunListOut(BaseModel):

@@ -1,5 +1,8 @@
 """LangGraph orchestration: Planner -> [review <-> re-plan] -> parallel Researchers -> Writer <-> Critic.
 
+A finished run's thread can be invoked again with a follow-up request (ADR-009): the router at START then sends it to
+the gap planner -> review (approve or reject) -> parallel Researchers on the gap questions only -> Writer <-> Critic.
+
 Routing is code, decided from schema-validated verdicts and decisions (BR-05). Loops are bounded by
 `max_revisions` (NFR-02), `plan_max_rounds` (ADR-008), the run's step budget, and LangGraph's recursion_limit.
 """
@@ -17,12 +20,16 @@ from langgraph.types import Checkpointer, Send, interrupt
 
 from research_team.agents.critic import critique
 from research_team.agents.deps import DEFAULT_PLAN_MAX_ROUNDS, AgentDeps, Source
+from research_team.agents.followup import plan_followup, write_followup
 from research_team.agents.planner import create_plan, revise_plan
 from research_team.agents.report import render_report
 from research_team.agents.researcher import research_sub_question
 from research_team.agents.schemas import (
     ClaimVerdict,
     DraftReport,
+    FollowupDecision,
+    FollowupRequest,
+    GapPlan,
     PlanDecision,
     ResearchNotes,
     ResearchPlan,
@@ -124,9 +131,36 @@ async def research_node(task: ResearchTask, deps: AgentDeps) -> dict[str, Any]:
     }
 
 
+@agent_node("planner")
+async def followup_plan_node(state: ResearchState, deps: AgentDeps) -> dict[str, Any]:
+    """The gap planner (ADR-009): only new questions, numbered after every gap question of earlier rounds."""
+    request = FollowupRequest.model_validate(state["followup_request"])
+    draft = DraftReport.model_validate(state["draft"])
+    first_id = 1 + len({n["sub_question_id"] for n in state.get("notes", []) if n["sub_question_id"].startswith("g")})
+    gap = await plan_followup(deps, state["topic"], ResearchPlan.model_validate(state["plan"]),
+                              [s.heading for s in draft.sections], request, first_id)
+    await deps.ctx.emit(TraceEvent(type="followup_planned", agent="planner", payload={
+        "round": state.get("followup_round", 1), "followup_plan": gap.model_dump()}))
+    return {"followup_plan": gap.model_dump(), "followup_decision": None}
+
+
+async def approve_followup_node(state: ResearchState, runtime: Runtime[AgentDeps]) -> dict[str, Any]:
+    """The person sees the gap plan and its estimate before any search (ADR-009, BR-06). Approve or reject only."""
+    deps = runtime.context
+    round_ = state.get("followup_round", 1)
+    raw = interrupt({"kind": "followup", "followup_plan": state["followup_plan"], "round": round_})
+    decision = FollowupDecision.model_validate(raw)
+    await deps.ctx.emit(TraceEvent(
+        type="followup_approved" if decision.action == "approve" else "followup_rejected", agent="system", payload={
+        "round": round_, "followup_plan": state["followup_plan"]}))
+    return {"followup_decision": decision.model_dump()}
+
+
 @agent_node("writer")
 async def write_node(state: ResearchState, deps: AgentDeps) -> dict[str, Any]:
     sources = {sid: Source.model_validate(s) for sid, s in state.get("sources", {}).items()}
+    if state.get("followup_request") and not state.get("followup_drafted"):
+        return await _write_for_followup(state, deps, sources)
     notes = [ResearchNotes.model_validate(n) for n in state.get("notes", [])]
     previous = DraftReport.model_validate(state["draft"]) if state.get("draft") else None
     feedback = [ClaimVerdict.model_validate(v) for v in state.get("verdicts", []) if v["verdict"] != "supported"]
@@ -137,6 +171,21 @@ async def write_node(state: ResearchState, deps: AgentDeps) -> dict[str, Any]:
     await deps.ctx.emit(TraceEvent(type="draft_written", agent="writer", payload={
         "revision": revisions, "claims": len(draft.all_claims()), "title": draft.title}))
     return {"draft": draft.model_dump(), "revisions": revisions, "verdicts": []}
+
+
+async def _write_for_followup(state: ResearchState, deps: AgentDeps, sources: dict[str, Source]) -> dict[str, Any]:
+    """The first write of a follow-up round revises the finished draft with this round's evidence only. It is not a
+    critic revision: the round's critic loop starts from zero."""
+    gap = GapPlan.model_validate(state["followup_plan"])
+    gap_ids = {sq.id for sq in gap.sub_questions}
+    notes = [ResearchNotes.model_validate(n) for n in state.get("notes", []) if n["sub_question_id"] in gap_ids]
+    draft = await write_followup(deps, state["topic"], DraftReport.model_validate(state["draft"]),
+                                 render_evidence(notes, sources), gap,
+                                 FollowupRequest.model_validate(state["followup_request"]))
+    await deps.ctx.emit(TraceEvent(type="draft_written", agent="writer", payload={
+        "revision": 0, "followup_round": state.get("followup_round", 1), "claims": len(draft.all_claims()),
+        "title": draft.title}))
+    return {"draft": draft.model_dump(), "revisions": 0, "verdicts": [], "followup_drafted": True}
 
 
 @agent_node("critic")
@@ -156,6 +205,21 @@ async def finalize_node(state: ResearchState, deps: AgentDeps) -> dict[str, Any]
 
 
 # --- routing (pure functions of state: unit-testable) --------------------------------
+
+def route_start(state: ResearchState) -> str:
+    """A new run plans; a finished run invoked again with a follow-up request plans only the gaps (ADR-009)."""
+    return "followup_plan" if state.get("followup_request") else "plan"
+
+
+def route_after_followup_approval(state: ResearchState) -> str | list[Send]:
+    if (state.get("followup_decision") or {}).get("action") != "approve":
+        return END  # rejected: the report stays as it was
+    gap = GapPlan.model_validate(state["followup_plan"])
+    if not gap.sub_questions:
+        return "write"  # the request needs no new evidence (reorganise, reword): the writer revises straight away
+    return [Send("research", ResearchTask(topic=state["topic"], sub_question=sq.model_dump()))
+            for sq in gap.sub_questions]
+
 
 def route_after_approval(state: ResearchState) -> str | list[Send]:
     if state.get("outcome") == "rejected":
@@ -193,7 +257,11 @@ def build_graph(checkpointer: Checkpointer) -> CompiledStateGraph[Any, Any, Any,
     graph.add_node("write", write_node)
     graph.add_node("critique", critic_node)
     graph.add_node("finalize", finalize_node)
-    graph.add_edge(START, "plan")
+    graph.add_node("followup_plan", followup_plan_node)
+    graph.add_node("approve_followup", approve_followup_node)
+    graph.add_conditional_edges(START, route_start, ["plan", "followup_plan"])
+    graph.add_edge("followup_plan", "approve_followup")
+    graph.add_conditional_edges("approve_followup", route_after_followup_approval, ["research", "write", END])
     graph.add_edge("plan", "approve_plan")
     graph.add_conditional_edges("approve_plan", route_after_approval, ["research", "replan", "approve_plan", END])
     graph.add_edge("replan", "approve_plan")

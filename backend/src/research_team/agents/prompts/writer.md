@@ -15,3 +15,6 @@ Rules:
 - Put known gaps in "limitations" without making factual claims there.
 - When revision feedback is given: fix or remove every flagged claim, keep supported claims unchanged,
   and use any new evidence provided.
+- When a follow-up request is given: keep every claim of the previous draft unchanged unless the request says it
+  is off target, add claims and sections that answer the request from the new evidence, follow the sections the
+  plan says to change or add, and say in "limitations" what the new evidence could not answer.

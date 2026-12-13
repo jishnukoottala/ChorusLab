@@ -62,8 +62,8 @@ jobs:
           uv run alembic upgrade head
           uv run alembic downgrade base
           uv run alembic upgrade head
-      - name: API tests against PostgreSQL (includes the models-versus-migrations drift check)
-        run: uv run pytest -q tests/api
+      - name: API tests and the follow-up thread re-entry spike (T-77) against PostgreSQL
+        run: uv run pytest -q tests/api tests/integration/test_thread_reentry.py
 
   frontend:
     name: Frontend (typecheck, lint, build)

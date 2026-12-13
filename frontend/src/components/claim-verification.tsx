@@ -10,6 +10,7 @@ export function ClaimVerification({ result }: { result: RunResult }) {
   const verdicts = new Map(result.verdicts.map((v) => [v.claim_id, v]));
   const sources = new Map(result.sources.map((s) => [s.id, s]));
   const supported = claims.filter((c) => verdicts.get(c.id)?.verdict === "supported").length;
+  const isNew = new Set(result.new_claims ?? []); // new since the previous report version (ADR-009)
 
   return (
     <Card title="Claim verification" headingId="claims-heading">
@@ -26,6 +27,7 @@ export function ClaimVerification({ result }: { result: RunResult }) {
               <details className="rounded-xl border border-line bg-canvas/40 p-3">
                 <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm">
                   {meta ? <Badge classes={meta.classes}>{meta.label}</Badge> : <Badge classes={TONE.neutral}>Not checked</Badge>}
+                  {isNew.has(claim.id) && <Badge classes={TONE.info}>New in version {result.version}</Badge>}
                   <span>{claim.text}</span>
                 </summary>
                 <div className="mt-3 space-y-2 text-sm">

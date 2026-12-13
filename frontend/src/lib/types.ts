@@ -93,6 +93,8 @@ export interface RunResult {
   verdicts: ClaimVerdict[];
   revisions: number;
   draft: DraftReport | null;
+  version?: number; // which report version this is (ADR-009); absent on reports from before versions were kept
+  new_claims?: string[]; // claim ids new since the previous version
 }
 
 export interface Run {
@@ -139,10 +141,46 @@ export type PlanDecision =
   | { action: "reject" }
   | { action: "revise"; edits?: ResearchPlan; feedback?: string };
 
+/** The gap plan a follow-up request produced (ADR-009): only new research, shown before any search. */
+export interface GapPlan {
+  sub_questions: SubQuestion[];
+  sections_to_change: string[];
+  new_sections: string[];
+}
+
+export interface FollowupInfo {
+  round: number; // approved rounds so far
+  max_rounds: number;
+  can_request: boolean;
+  cap_usd: number; // each round's own limit
+  pending_plan: GapPlan | null;
+  estimate: PlanEstimate | null;
+  awaiting_since: string | null;
+  expires_at: string | null;
+  server_time: string | null;
+}
+
+/** Mirrors `FollowupIn`: four optional parts, at least one given. */
+export interface FollowupRequest {
+  missing_questions: string[];
+  missing_sections: string[];
+  angle?: string;
+  note?: string;
+}
+
+export interface ReportVersion {
+  version: number;
+  trigger: "initial" | "followup";
+  created_at: string;
+  cost_usd: number;
+}
+
 export interface RunDetail extends Run {
   report_markdown: string | null;
   result: RunResult | null;
   review: PlanReviewInfo | null;
+  followup: FollowupInfo | null; // multi-agent runs only
+  versions: ReportVersion[];
 }
 
 export interface RunList {

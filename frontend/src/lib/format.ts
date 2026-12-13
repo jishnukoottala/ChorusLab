@@ -66,7 +66,18 @@ export function describeEvent(event: TraceEvent): string {
     case "plan_created":
       return `Plan created with ${(p.plan as { sub_questions?: unknown[] } | undefined)?.sub_questions?.length ?? 0} sub-questions`;
     case "awaiting_approval":
-      return "Waiting for you to approve the plan";
+      return p.kind === "followup" ? "Waiting for you to approve the follow-up plan" : "Waiting for you to approve the plan";
+    case "followup_requested":
+      return `Follow-up ${num(p.round)} requested`;
+    case "followup_planned":
+      return `Follow-up plan ready: ${(p.followup_plan as { sub_questions?: unknown[] } | undefined)?.sub_questions?.length ?? 0} new questions`;
+    case "followup_approved":
+      return `Follow-up ${num(p.round)} approved`;
+    case "followup_rejected":
+    case "followup_cancelled":
+      return "Follow-up plan cancelled: the report is unchanged";
+    case "followup_expired":
+      return "The follow-up plan was not approved in time: the report is unchanged";
     case "plan_approved":
       return num(p.rounds) > 0 ? `Plan approved after ${num(p.rounds)} planner round${p.rounds === 1 ? "" : "s"}` : "Plan approved";
     case "plan_revised":
@@ -84,7 +95,9 @@ export function describeEvent(event: TraceEvent): string {
     case "domain_filtered":
       return `Skipped ${num(p.count)} result${p.count === 1 ? "" : "s"} for ${str(p.sub_question)} (${(p.reasons as string[] | undefined)?.join(", ") ?? "site rules"})`;
     case "draft_written":
-      return `Draft ${num(p.revision) + 1} written: ${num(p.claims)} claims`;
+      return p.followup_round
+        ? `Report revised for follow-up ${num(p.followup_round)}: ${num(p.claims)} claims`
+        : `Draft ${num(p.revision) + 1} written: ${num(p.claims)} claims`;
     case "critic_verdicts":
       return `Critic checked ${num(p.total)} claims: ${num(p.supported)} supported, ${num(p.unsupported)} unsupported, ${num(p.insufficient_evidence)} lacking evidence`;
     case "llm_call":
@@ -135,6 +148,12 @@ const MILESTONES = new Set([
   "awaiting_approval",
   "plan_approved",
   "plan_expired",
+  "followup_requested",
+  "followup_planned",
+  "followup_approved",
+  "followup_rejected",
+  "followup_cancelled",
+  "followup_expired",
   "draft_written",
   "run_finished",
   "run_paused",

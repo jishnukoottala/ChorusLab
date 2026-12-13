@@ -28,7 +28,7 @@ from research_team.llm.pricing import PriceTable
 from research_team.llm.types import parse_route
 from research_team.observability.tracing import Tracer, build_tracer
 from research_team.persistence.repository import RunRepository, create_engine
-from research_team.service import RunService
+from research_team.service import FollowupPolicy, RunService
 from research_team.tools.fetch import HttpPageFetcher, PageFetcher
 from research_team.tools.instrument import ToolInstrumentation
 from research_team.tools.search import SearchProvider, SearchResult, TavilySearch
@@ -151,6 +151,8 @@ async def open_container(settings: Settings, overrides: ContainerOverrides | Non
                                           settings.max_user_daily_cost_usd),
             blocked_domains=tuple(settings.blocked_domains),
             plan_approval_ttl=timedelta(hours=settings.plan_approval_ttl_hours),
+            followup=FollowupPolicy(settings.followup_max_rounds, settings.followup_max_cost_usd,
+                                    settings.max_steps, settings.max_tokens),
         )
         orphaned = await repository.mark_orphaned_runs_interrupted()
         if orphaned:

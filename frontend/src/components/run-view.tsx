@@ -132,6 +132,7 @@ export function RunView({ runId }: { runId: string }) {
               markdown={run.report_markdown}
               versions={run.versions}
               newClaims={run.result?.new_claims?.length ?? 0}
+              intent={run.intent}
             />
           )}
           {run.report_markdown && run.followup?.can_request && (

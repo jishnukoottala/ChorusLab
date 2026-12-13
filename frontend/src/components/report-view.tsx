@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api } from "@/lib/api";
+import type { Intent } from "@/lib/types";
 import { isCitationLink, remarkCitationLinks } from "@/lib/citations";
 import { Card, buttonClass } from "./ui";
 
@@ -15,11 +16,13 @@ export function ReportView({
   markdown,
   version,
   toolbar,
+  intent,
 }: {
   runId: string;
   markdown: string;
   version?: number; // an earlier version is downloaded from its own address (ADR-009)
   toolbar?: ReactNode;
+  intent?: Intent;
 }) {
   return (
     <Card title="Report" headingId="report-heading">
@@ -58,9 +61,38 @@ export function ReportView({
           {markdown}
         </ReactMarkdown>
       </article>
-      <a href={version ? api.versionUrl(runId, version) : api.reportUrl(runId)} download className={`${buttonClass("secondary")} mt-4`}>
-        Download Markdown{version ? ` (version ${version})` : ""}
-      </a>
+      <Downloads runId={runId} version={version} intent={intent} />
     </Card>
+  );
+}
+
+/** Markdown for any version; PDF, Excel and CSV are built on the server from the latest one (ADR-009 part C). */
+function Downloads({ runId, version, intent }: { runId: string; version?: number; intent?: Intent }) {
+  const link = `${buttonClass("secondary")}`;
+  if (version) {
+    return (
+      <div className="mt-4">
+        <a href={api.versionUrl(runId, version)} download className={link}>
+          Download Markdown (version {version})
+        </a>
+      </div>
+    );
+  }
+  const files = [
+    { href: api.exportUrl(runId, "report.pdf"), label: "PDF" },
+    { href: api.reportUrl(runId), label: "Markdown" },
+    { href: api.exportUrl(runId, "report.xlsx"), label: "Excel" },
+    { href: api.exportUrl(runId, "claims.csv"), label: "Claims CSV" },
+  ];
+  if (intent === "data_analysis") files.unshift(...files.splice(2, 1)); // the spreadsheet first for analysts
+  return (
+    <nav aria-label="Download the report" className="mt-4 flex flex-wrap items-center gap-2">
+      <span className="text-sm font-medium">Download:</span>
+      {files.map((f) => (
+        <a key={f.label} href={f.href} download className={link}>
+          {f.label}
+        </a>
+      ))}
+    </nav>
   );
 }

@@ -34,9 +34,20 @@ export async function approvePlan(page: Page) {
 export async function startRun(
   page: Page,
   topic: string,
-  options: { review?: boolean; single?: boolean; provider?: string; allow?: string; block?: string; maxCost?: string } = {},
+  options: {
+    review?: boolean;
+    single?: boolean;
+    provider?: string;
+    allow?: string;
+    block?: string;
+    maxCost?: string;
+    intent?: string; // the radio's label, e.g. "Decision brief"
+    audience?: string;
+  } = {},
 ) {
   await page.getByLabel("Research topic").fill(topic);
+  if (options.intent) await page.getByLabel(options.intent, { exact: true }).check();
+  if (options.audience) await page.getByLabel("Who will read it? (optional)").fill(options.audience);
   if (options.allow || options.block) await openAdvanced(page);
   if (options.allow) await page.getByLabel("Only use these sites").fill(options.allow);
   if (options.block) await page.getByLabel("Never use these sites").fill(options.block);

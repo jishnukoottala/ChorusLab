@@ -99,6 +99,10 @@ sequenceDiagram
    code rule, verdict codes and claim flags, source type, rating and date from `source_quality.py`). One
    cheap AI call (`agents/relevance.py`, `VERIFIER_ROUTE`, no page text) can only lower a status and can move
    off-target sections to an appendix; if it fails the report is published with the code check alone.
+   Intent (ADR-009 part C): `runs.intent` and `runs.audience` go into the graph's input; `agents/intent.py`
+   adds one guidance line to the planner, writer and relevance messages and fixes the outline's lead and tail
+   sections in code. Downloads (`exports/`): PDF (fpdf2, bundled DejaVu Sans), XLSX and a claims CSV
+   (openpyxl), built on request from the latest stored report and result by `routes_runs.py`, never by a model.
 4. **Events.** Every step emits a `TraceEvent` through the `RunContext`. `events.py` stores it with
    a per-run sequence number and fans it out to live subscribers. The SSE route replays stored
    events after `Last-Event-ID`, then streams live ones, so a reconnecting client misses nothing.

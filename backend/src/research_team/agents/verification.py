@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Literal
 
 from rapidfuzz import fuzz
 
@@ -114,6 +115,7 @@ class GroundingResult:
     reason: str
     source_id: str | None = None
     context: str = ""
+    code: Literal["no_citation", "quote_not_found"] | None = None  # why it failed (ADR-009 part B); None if grounded
 
 
 def ground_claim(
@@ -121,10 +123,10 @@ def ground_claim(
 ) -> GroundingResult:
     """`sources` maps source_id -> full source text fetched in THIS run (BR-02)."""
     if not citations:
-        return GroundingResult(claim_id, False, "no citation (BR-01)")
+        return GroundingResult(claim_id, False, "no citation (BR-01)", code="no_citation")
     unknown = [c for c in citations if c not in sources]
     if unknown:
-        return GroundingResult(claim_id, False, f"cites unknown source(s) {unknown} (BR-02)")
+        return GroundingResult(claim_id, False, f"cites unknown source(s) {unknown} (BR-02)", code="no_citation")
     best: QuoteMatch | None = None
     best_source = None
     for source_id in citations:
@@ -134,6 +136,8 @@ def ground_claim(
         if best is None or (match.note, match.score) > (best.note, best.score):  # a stated refusal outranks a score
             best, best_source = match, source_id
     if best is not None and best.note:
-        return GroundingResult(claim_id, False, f"quote not accepted: {best.note} (quote it in full)", best_source)
+        return GroundingResult(claim_id, False, f"quote not accepted: {best.note} (quote it in full)", best_source,
+                               code="quote_not_found")
     score = best.score if best else 0.0
-    return GroundingResult(claim_id, False, f"quote not found in cited source(s) (best {score:.0f})", best_source)
+    return GroundingResult(claim_id, False, f"quote not found in cited source(s) (best {score:.0f})", best_source,
+                           code="quote_not_found")

@@ -51,6 +51,7 @@ async def run_single_agent(
             claim_id=cid,
             verdict="supported" if g.grounded else "unsupported",
             reason=f"{g.reason} (deterministic check only: no critic in single-agent mode)",
+            code=None if g.grounded else (g.code or "quote_not_found"),
         )
         for cid, g in grounding_verdicts(draft, sources).items()
     }

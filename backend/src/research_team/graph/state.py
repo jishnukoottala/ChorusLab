@@ -34,6 +34,9 @@ class ResearchState(TypedDict, total=False):
     followup_decision: dict[str, Any] | None  # approve | reject, from the interrupt
     followup_round: int  # 1, 2, ...: set by the service with the request
     followup_drafted: bool  # the writer has revised the draft for this round's request (later writes are revisions)
+    gap_questions: Annotated[list[dict[str, Any]], operator.add]  # every approved gap question, all rounds
+    # The report check of the current draft (ADR-009 part B); cleared whenever the writer changes the draft.
+    assessment: dict[str, Any] | None
 
 
 class ResearchTask(TypedDict):

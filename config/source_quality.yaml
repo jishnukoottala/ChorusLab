@@ -1,0 +1,59 @@
+# Source types and ratings for the report check (ADR-009 part B, T-84, FR-18 B-6).
+# Loaded by `research_team/source_quality.py` when the server starts. Edit this file to change a rating; no code change is
+# needed. A broken file (unknown rating, a domain listed twice, or an example that does not classify as written) stops the
+# server at startup, by design.
+#
+# Matching: the page's host, lower case, without a leading "www.". A domain entry matches the host itself and every
+# subdomain ("gov" matches "cdc.gov"; "nih.gov" matches "pubmed.ncbi.nlm.nih.gov"). The longest matching entry wins, so a
+# specific entry beats a broad one. A host that matches nothing is "unknown", and unknown is never rated low.
+#
+# The ratings are a judgement, not a measurement. They only feed two things: the source mix shown to the person, and the
+# "weak" flag on a claim (or a "partial" question) that rests on ONE source rated low. They never mark a claim unsupported.
+version: 1
+types:
+  - id: government
+    label: Government
+    rating: high
+    domains: [gov, mil, gov.uk, gov.au, gov.in, gc.ca, canada.ca, europa.eu, gouv.fr, bund.de, go.jp, govt.nz]
+    examples: [cdc.gov, www.gov.uk, ec.europa.eu, data.gov.in]
+  - id: academic
+    label: Academic or journal
+    rating: high
+    domains: [edu, ac.uk, edu.au, ac.in, ac.jp, arxiv.org, nature.com, science.org, sciencedirect.com, springer.com,
+              link.springer.com, wiley.com, onlinelibrary.wiley.com, nih.gov, ncbi.nlm.nih.gov, plos.org, thelancet.com,
+              nejm.org, bmj.com, jstor.org, acm.org, ieee.org, ssrn.com, researchgate.net, cell.com, pnas.org]
+    examples: [mit.edu, arxiv.org, pubmed.ncbi.nlm.nih.gov, www.ox.ac.uk, dl.acm.org]
+  - id: official_body
+    label: Standards or official body
+    rating: high
+    domains: [who.int, un.org, oecd.org, imf.org, worldbank.org, iso.org, w3.org, ietf.org, rfc-editor.org, nist.gov,
+              iea.org, ipcc.ch, wto.org, bis.org, ecb.europa.eu, federalreserve.gov, unicef.org]
+    examples: [www.who.int, www.w3.org, nist.gov, www.oecd.org]
+  - id: news
+    label: Established news
+    rating: medium
+    domains: [reuters.com, apnews.com, bbc.co.uk, bbc.com, nytimes.com, washingtonpost.com, theguardian.com, ft.com,
+              wsj.com, economist.com, bloomberg.com, npr.org, cnbc.com, theverge.com, arstechnica.com, wired.com,
+              techcrunch.com, aljazeera.com, thehindu.com, lemonde.fr, spiegel.de]
+    examples: [www.reuters.com, apnews.com, www.bbc.co.uk, arstechnica.com]
+  - id: reference
+    label: Reference
+    rating: medium
+    domains: [wikipedia.org, britannica.com, investopedia.com, statista.com, ourworldindata.org, merriam-webster.com]
+    examples: [en.wikipedia.org, www.britannica.com, ourworldindata.org]
+  - id: vendor
+    label: Company or vendor
+    rating: medium
+    domains: [microsoft.com, google.com, cloud.google.com, aws.amazon.com, amazon.com, apple.com, ibm.com, oracle.com,
+              openai.com, anthropic.com, meta.com, nvidia.com, salesforce.com, github.com, docs.python.org, python.org,
+              mozilla.org, developer.mozilla.org]
+    examples: [learn.microsoft.com, aws.amazon.com, github.com, developer.mozilla.org]
+  - id: blog_forum
+    label: Blog or forum
+    rating: low
+    domains: [medium.com, substack.com, reddit.com, quora.com, stackexchange.com, stackoverflow.com, blogspot.com,
+              wordpress.com, tumblr.com, dev.to, hashnode.dev, linkedin.com, x.com, twitter.com, facebook.com,
+              youtube.com, tiktok.com]
+    examples: [someone.medium.com, www.reddit.com, stackoverflow.com, example.substack.com]
+# Hosts that must stay unknown (never rated): a guard against a broad entry swallowing ordinary sites.
+must_be_unknown: [example.com, vectordb-blog.io, governance.io, education.com]

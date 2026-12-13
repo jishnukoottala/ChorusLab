@@ -13,6 +13,8 @@ def merge_dicts(left: dict[str, Any] | None, right: dict[str, Any] | None) -> di
 
 class ResearchState(TypedDict, total=False):
     topic: str
+    intent: str  # ADR-009 part C: fixed when the run starts; missing in old checkpoints (reads as general)
+    audience: str | None
     max_revisions: int  # per-run limit, part of the run input (NFR-02)
     plan: dict[str, Any]
     plan_approved: bool

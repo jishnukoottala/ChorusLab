@@ -29,11 +29,14 @@ def render_report_outline(draft: DraftReport, verdicts: dict[str, ClaimVerdict])
 
 
 async def judge_relevance(
-    deps: AgentDeps, topic: str, questions: list[SubQuestion], draft: DraftReport, verdicts: dict[str, ClaimVerdict]
+    deps: AgentDeps, topic: str, questions: list[SubQuestion], draft: DraftReport, verdicts: dict[str, ClaimVerdict],
+    brief: str | None = None,
 ) -> RelevanceJudgment:
+    """`brief` is the intent guidance: relevance is judged against the question and the intent (C-4)."""
     question_lines = "\n".join(f"{q.id}: {q.question}" for q in questions) or "(none)"
     message = "\n\n".join([
         f"Topic: {wrap_user_input('topic', topic)}",
+        *([brief] if brief else []),
         f"Questions:\n{wrap_user_input('questions', question_lines)}",
         f"Report sections:\n{wrap_user_input('report', render_report_outline(draft, verdicts))}",
     ])

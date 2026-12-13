@@ -24,6 +24,7 @@ from research_team.agents.assessment import Assessment, JudgeInfo, apply_judgmen
 from research_team.agents.critic import critique
 from research_team.agents.deps import DEFAULT_PLAN_MAX_ROUNDS, AgentDeps, Source
 from research_team.agents.followup import plan_followup, write_followup
+from research_team.agents.intent import intent_brief, writer_brief
 from research_team.agents.planner import create_plan, revise_plan
 from research_team.agents.relevance import judge_relevance
 from research_team.agents.report import render_report
@@ -75,7 +76,7 @@ def agent_node(agent: str) -> Callable[[NodeFn], Callable[..., Awaitable[dict[st
 
 @agent_node("planner")
 async def plan_node(state: ResearchState, deps: AgentDeps) -> dict[str, Any]:
-    plan = await create_plan(deps, state["topic"])
+    plan = await create_plan(deps, state["topic"], state.get("intent"), state.get("audience"))
     await deps.ctx.emit(TraceEvent(type="plan_created", agent="planner", payload={"plan": plan.model_dump()}))
     return {"plan": plan.model_dump(), "revisions": 0}
 
@@ -106,7 +107,8 @@ async def replan_node(state: ResearchState, deps: AgentDeps) -> dict[str, Any]:
     """One planner round with the person's edits and note (already screened by the input gate at the API)."""
     decision = PlanDecision.model_validate(state["plan_decision"])
     current = ResearchPlan.model_validate(state["plan"])
-    revised, changes = await revise_plan(deps, state["topic"], current, decision.edits, decision.feedback)
+    revised, changes = await revise_plan(deps, state["topic"], current, decision.edits, decision.feedback,
+                                         state.get("intent"), state.get("audience"))
     rounds = state.get("plan_rounds", 0) + 1
     await deps.ctx.emit(TraceEvent(type="plan_revised", agent="planner", payload={
         "round": rounds, "added": changes.added, "reworded": changes.reworded, "updated": changes.updated,
@@ -175,7 +177,8 @@ async def write_node(state: ResearchState, deps: AgentDeps) -> dict[str, Any]:
     feedback = [ClaimVerdict.model_validate(v) for v in state.get("verdicts", []) if v["verdict"] != "supported"]
     plan = ResearchPlan.model_validate(state["plan"])
     draft = await write_report(deps, state["topic"], plan.report_outline, render_evidence(notes, sources),
-                               previous=previous, feedback=feedback, questions=all_questions(state))
+                               previous=previous, feedback=feedback, questions=all_questions(state),
+                               brief=_writer_brief(state))
     revisions = state.get("revisions", 0) + (1 if previous else 0)
     await deps.ctx.emit(TraceEvent(type="draft_written", agent="writer", payload={
         "revision": revisions, "claims": len(draft.all_claims()), "title": draft.title}))
@@ -190,7 +193,7 @@ async def _write_for_followup(state: ResearchState, deps: AgentDeps, sources: di
     notes = [ResearchNotes.model_validate(n) for n in state.get("notes", []) if n["sub_question_id"] in gap_ids]
     draft = await write_followup(deps, state["topic"], DraftReport.model_validate(state["draft"]),
                                  render_evidence(notes, sources), gap,
-                                 FollowupRequest.model_validate(state["followup_request"]))
+                                 FollowupRequest.model_validate(state["followup_request"]), _writer_brief(state))
     await deps.ctx.emit(TraceEvent(type="draft_written", agent="writer", payload={
         "revision": 0, "followup_round": state.get("followup_round", 1), "claims": len(draft.all_claims()),
         "title": draft.title}))
@@ -202,6 +205,10 @@ async def critic_node(state: ResearchState, deps: AgentDeps) -> dict[str, Any]:
     sources = {sid: Source.model_validate(s) for sid, s in state.get("sources", {}).items()}
     result = await critique(deps, DraftReport.model_validate(state["draft"]), sources)
     return {"verdicts": [v.model_dump() for v in result.verdicts], "followup_queries": result.followup_queries}
+
+
+def _writer_brief(state: Mapping[str, Any]) -> str:
+    return writer_brief(state.get("intent"), state.get("audience"))
 
 
 def all_questions(state: Mapping[str, Any]) -> list[SubQuestion]:
@@ -230,7 +237,8 @@ async def verify_node(state: ResearchState, deps: AgentDeps) -> dict[str, Any]:
     try:
         verdicts = {v["claim_id"]: ClaimVerdict.model_validate(v) for v in state.get("verdicts", [])}
         judgment = await judge_relevance(deps, state["topic"], all_questions(state),
-                                         DraftReport.model_validate(state["draft"]), verdicts)
+                                         DraftReport.model_validate(state["draft"]), verdicts,
+                                         intent_brief(state.get("intent"), state.get("audience")))
     except RunCancelledError:
         raise
     except BudgetExceededError:

@@ -11,3 +11,5 @@ Rules:
 - Ids are "q1", "q2", ...
 - Cover definitions or context, the key comparisons or facts, and trade-offs or recent developments where relevant.
 - report_outline lists 3-6 section headings that map onto the sub-questions.
+- When a report purpose is given, shape the sub-questions by its planning guidance and the audience. The required
+  sections it names are added to the outline for you: list only topic sections in report_outline.

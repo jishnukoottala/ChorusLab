@@ -91,12 +91,14 @@ def normalize_gap_plan(gap: GapPlan, first_id: int) -> GapPlan:
 
 
 async def write_followup(
-    deps: AgentDeps, topic: str, previous: DraftReport, evidence_block: str, gap: GapPlan, request: FollowupRequest
+    deps: AgentDeps, topic: str, previous: DraftReport, evidence_block: str, gap: GapPlan, request: FollowupRequest,
+    brief: str | None = None,
 ) -> DraftReport:
     """The writer revises the finished draft for the request, with the NEW evidence only (the previous draft already
     carries the old claims and their quotes), so the prompt stays small."""
     message = "\n\n".join([
         f"Topic: {wrap_user_input('topic', topic)}",
+        *([brief] if brief else []),
         f"Previous draft (JSON):\n{previous.model_dump_json()}",
         f"Follow-up request:\n{render_request(request)}",
         f"Approved follow-up plan:\n{render_gap_plan(gap)}",

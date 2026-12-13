@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api } from "@/lib/api";
@@ -9,9 +10,20 @@ import { Card, buttonClass } from "./ui";
  * react-markdown renders to React elements (no raw HTML) and strips unsafe URL schemes, and
  * we open links in a new tab without leaking the referrer.
  */
-export function ReportView({ runId, markdown }: { runId: string; markdown: string }) {
+export function ReportView({
+  runId,
+  markdown,
+  version,
+  toolbar,
+}: {
+  runId: string;
+  markdown: string;
+  version?: number; // an earlier version is downloaded from its own address (ADR-009)
+  toolbar?: ReactNode;
+}) {
   return (
     <Card title="Report" headingId="report-heading">
+      {toolbar}
       <article className="report max-w-none">
         <ReactMarkdown
           remarkPlugins={[remarkGfm, remarkCitationLinks]}
@@ -46,8 +58,8 @@ export function ReportView({ runId, markdown }: { runId: string; markdown: strin
           {markdown}
         </ReactMarkdown>
       </article>
-      <a href={api.reportUrl(runId)} download className={`${buttonClass("secondary")} mt-4`}>
-        Download Markdown
+      <a href={version ? api.versionUrl(runId, version) : api.reportUrl(runId)} download className={`${buttonClass("secondary")} mt-4`}>
+        Download Markdown{version ? ` (version ${version})` : ""}
       </a>
     </Card>
   );

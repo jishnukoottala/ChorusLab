@@ -213,3 +213,17 @@ async def test_another_token_cannot_follow_up_or_read_versions(make_api: ApiFact
         assert (await other.post(f"/api/runs/{run_id}/followup", json=COST)).status_code == 404
         assert (await other.get(f"/api/runs/{run_id}/versions/1/report.md")).status_code == 404
     assert "planner.followup" not in purposes(api)
+
+
+async def test_deleting_a_run_deletes_its_versions(make_api: ApiFactory) -> None:
+    """Retention (T-20) will delete runs; their report versions must go with them (ON DELETE CASCADE)."""
+    from research_team.persistence.models import RunEventRecord, RunRecord
+
+    api = await make_api()
+    run_id, _ = await finished(api)
+    repository = api.app.state.container.repository
+    assert len(await repository.versions(run_id)) == 1
+    async with repository._sessions.begin() as session:
+        await session.execute(delete(RunEventRecord).where(RunEventRecord.run_id == run_id))
+        await session.execute(delete(RunRecord).where(RunRecord.id == run_id))
+    assert await repository.versions(run_id) == []

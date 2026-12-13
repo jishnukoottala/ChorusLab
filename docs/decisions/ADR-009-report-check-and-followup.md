@@ -1,6 +1,6 @@
 # ADR-009: Report check from critic verdicts and code, intent-steered output, bounded follow-up rounds
 
-- **Status:** Accepted on 2026-12-13 (owner: "go", all six questions in `docs/plans/report-trust-and-intent.md` section 10 resolved to the recommendations). Not implemented yet.
+- **Status:** Accepted on 2026-12-13 (owner: "go", all six questions in `docs/plans/report-trust-and-intent.md` section 10 resolved to the recommendations). Part A (follow-up rounds, T-77 to T-81) built 2026-12-13; parts B and C not yet.
 - **Date:** 2026-12-12
 - **Deciders:** Jishnu (owner), with the engineering assistant
 - **Requirements:** FR-16, FR-18, FR-19, FR-20, BR-04, BR-05, BR-06, BR-07, BR-08, NFR-01, NFR-05
@@ -56,7 +56,15 @@ report; PowerPoint deferred.
 ## Limits of this analysis
 
 Costs are estimates from the 2026-12-10 eval and third-party prices for the cheap models. Re-entering a finished LangGraph thread
-is assumed to work on both checkpointers; a spike (T-77) proves it before the loop is built.
+works on both checkpointers: the T-77 spike (`backend/tests/integration/test_thread_reentry.py`) is green on the in-memory and
+SQLite savers locally and on the Postgres saver in CI's `postgres` job (2026-12-13). It also showed that new input over a pending
+gap-plan interrupt starts again from START, which is how a new request replaces a cancelled or expired gap plan. The fallback
+(a new thread id per round) was not needed.
+
+Known limits of part A as built: a follow-up's spend on a run created more than 24 hours earlier counts against the daily
+ceiling only while the round is in flight (at its allowance), not after it ends, because finished runs are counted by creation
+time; it is bounded by `FOLLOWUP_MAX_ROUNDS` x `FOLLOWUP_MAX_COST_USD`. The round's critic re-checks every claim, not only the
+new ones. A rejected, cancelled or expired gap plan leaves the run's raised cost limit in place (nothing more is spent).
 
 ## Validation and when to revisit
 

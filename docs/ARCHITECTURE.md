@@ -86,6 +86,14 @@ sequenceDiagram
    again, at most `PLAN_MAX_ROUNDS`). Rounds, the deadline and what changed are read from persisted events
    (`plan_revised`, `awaiting_approval`), so they survive a restart; a plan unanswered for
    `PLAN_APPROVAL_TTL_HOURS` becomes `expired`, checked lazily on read, list, approve and at startup.
+   Follow-up rounds (ADR-009): `request_followup` re-invokes a finished run's graph thread with a screened
+   `followup_request`; a router at `START` sends it to the gap planner (`followup_plan_node`), which pauses
+   on a gap plan (`awaiting_approval` with `kind: followup`). `answer_followup` approves it (research on the
+   gap questions only, the writer revises with the new evidence, the critic gets one revision) or rejects
+   it; reject, cancel and expiry return the run to its previous status with its report unchanged. Each
+   round raises the run's limits by its own allowance (`FOLLOWUP_MAX_COST_USD`, at most
+   `FOLLOWUP_MAX_ROUNDS` approved rounds). Every report is saved in `report_versions`; `runs.report_markdown`
+   and `runs.result` hold the latest, and a follow-up version lists its new claim ids.
 4. **Events.** Every step emits a `TraceEvent` through the `RunContext`. `events.py` stores it with
    a per-run sequence number and fans it out to live subscribers. The SSE route replays stored
    events after `Last-Event-ID`, then streams live ones, so a reconnecting client misses nothing.

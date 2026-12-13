@@ -30,7 +30,7 @@ Do NOT scan the repo or read whole docs to orient. Development spans many sessio
 | Risks | `docs/RISK_REGISTER.md` |
 | Task status (T-nn) or requirement (FR/NFR) | `grep -n "T-nn" docs/PROGRESS.md` (section 5 backlog, section 4 requirements) |
 | Plan review, approval, re-plan, expiry (T-69 to T-76) | `docs/plans/plan-review.md`, ADR-008 |
-| Report check, intent, exports, "not what I needed" follow-ups (T-77 to T-94, approved, not built) | `docs/plans/report-trust-and-intent.md`, ADR-009 |
+| Report check, intent, exports, "not what I needed" follow-ups (T-77 to T-94; follow-ups T-77 to T-81 built, the rest not) | `docs/plans/report-trust-and-intent.md`, ADR-009 |
 | Search control, Tavily, domain lists, content policy, prompt-injection gate (T-60 to T-68) | `docs/plans/search-control-and-input-hardening.md`, `config/content_policy.yaml`, ADR-006, ADR-007 |
 
 Refresh "Where the project stands" below whenever a session changes the state (same commit as `PROGRESS.md`).
@@ -47,10 +47,10 @@ Refresh "Where the project stands" below whenever a session changes the state (s
 
 | Task | Command |
 |---|---|
-| Backend tests | `cd backend && uv run pytest -q` (700 pass + 4 xfail, about 20 s, no network, no cost) |
+| Backend tests | `cd backend && uv run pytest -q` (734 pass + 4 xfail, about 25 s, no network, no cost) |
 | Backend lint + types | `cd backend && uv run ruff check . && uv run mypy src` (both must be clean) |
 | Frontend checks | `cd frontend && npm run typecheck && npm run lint` |
-| Browser E2E + WCAG scan | `cd frontend && PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` (50 pass, about 2 min) |
+| Browser E2E + WCAG scan | `cd frontend && PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` (53 pass, about 2 min) |
 | Migrate DB | `cd backend && uv run alembic upgrade head` (**before** first start, or startup fails with `no such table`) |
 | Run API | `cd backend && uv run uvicorn research_team.api.app:create_app --factory --port 8001` |
 | Run UI | `cd frontend && BACKEND_URL=http://127.0.0.1:8001 npm run dev -- --port 3001` |
@@ -131,7 +131,7 @@ docs/           see "Read in this order"
   `lsof -nP -iTCP:8000,8001 -sTCP:LISTEN`, then `curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:<port>/api/auth/check`
   (204 = token fine, 401 = token wrong), then the same token POSTed to `http://localhost:3000/api/session`.
   Wrong-token spam from one address is throttled (HTTP 429), so stop retrying and wait a minute.
-- Run `alembic upgrade head` before the API starts. Any new column needs a migration (the latest is `e2b6f0c9a417`: JSONB for the domain lists on Postgres; before it `d7e3a91b5c42`, the `users` table).
+- Run `alembic upgrade head` before the API starts. Any new column needs a migration (the latest is `f4a9c2d71e38`: `report_versions` plus `runs.intent`/`audience`; before it `e2b6f0c9a417`, JSONB for the domain lists on Postgres).
 - The critic has its own provider order, `CRITIC_ROUTE` (`provider[:model],...`, default `anthropic,gemini:gemini-4-hydrogen`, chosen by the 2026-12-10 eval); a pinned run ignores it.
   `claude-sonnet-4-5` was retired 2026-11-30: strong tier is `claude-sonnet-5` (`claude-sonnet-5-5` rejects the adapter's forced tool_choice).
   On 2026-12-09 the Gemini key hit its quota after about 7 eval topics: Gemini-first critic mostly ran on Anthropic.
@@ -185,13 +185,13 @@ docs/           see "Read in this order"
 - Tests for the quote matcher must use a long gap between fragments to exercise the stitched rules: a short gap is also
   accepted by the older whole-quote fuzzy fallback, which runs first (monotonicity), and which tolerates a dropped negation (known gap).
 
-## Where the project stands (2026-12-09, `feat/plan-review`, uncommitted)
+## Where the project stands (2026-12-13, `claude/project-thread-a3c06d`)
 
 **Done and tested offline:** backend (graph, agents, gateway with 3 providers, tools, API, persistence, SSE, resume,
 cancel, plan review, aggregate spend ceilings, ellipsis-stitched quote grounding), frontend (login, dashboard, run page,
 plan review, report, claim verification, live trace, usage meters, provider dropdown, spend ceilings panel), single-agent
-baseline, evaluation harness, ADR-001..008, risk register, architecture and evaluation docs. 669 backend tests (+4 xfail),
-50 browser tests including axe WCAG 2.2 AA scans, a security spec and a hostile-report spec.
+baseline, evaluation harness, ADR-001..009, risk register, architecture and evaluation docs. 734 backend tests (+4 xfail),
+53 browser tests including axe WCAG 2.2 AA scans, a security spec, a hostile-report spec and a follow-up spec.
 
 **Plan review (ADR-008, T-69 to T-76, built 2026-12-09):** every multi-agent run pauses after planning (API default
 `require_plan_approval=true`; the eval harness and `tests/offline_run.py` pass false). `POST /runs/{id}/approve` takes
@@ -199,6 +199,14 @@ baseline, evaluation harness, ADR-001..008, risk register, architecture and eval
 re-runs the planner (`planner_revise.md`) at most `PLAN_MAX_ROUNDS` (3) times, then the plan is locked. Person text goes through
 the input gate first. `GET /runs/{id}` carries `review` (round, deadline, estimate). Unanswered plans expire after
 `PLAN_APPROVAL_TTL_HOURS` (24), checked lazily. Rounds and deadlines come from persisted events, so no migration.
+
+**Follow-up rounds (ADR-009 part A, T-77 to T-81, built 2026-12-13 on `claude/project-thread-a3c06d`):** a finished multi-agent run
+can be asked "Not what I needed" (`POST /runs/{id}/followup`). Its graph thread is invoked again; a router at `START` sends it to
+the gap planner, the run pauses on the gap plan (`awaiting_approval`, last event `kind: followup`, approve or reject only), then
+researches only the gap questions, the writer revises with the new evidence, and the critic gets one revision. Each round gets its
+own allowance on top of what was spent (`FOLLOWUP_MAX_COST_USD` 0.15, `FOLLOWUP_MAX_ROUNDS` 2). Every report is kept in
+`report_versions`. Reject, cancel and expiry of a gap plan put the run back to its previous status with its report. Known limits
+are listed in ADR-009. The live check (5 scripted follow-ups) has not been run.
 
 **Measured (full eval, OpenAI generator, independent Anthropic judge):** citation accuracy 0.96 in both modes (bar is
 0.85). Multi mode costs $0.151 and takes 54 s per run; single mode $0.064 and 30 s. Multi wins on verbatim quotes (100% vs 90%),
@@ -217,7 +225,7 @@ expectations met (12/12 vs 9/12) and abstaining on thin evidence. ADR-001's revi
 
 ## Next steps, in priority order (functionality first)
 
-Done recently: T-69 to T-76 (plan review, ADR-008; T-74's Postgres run waits for CI), T-19 (spend ceilings), T-45 (stitched quotes; saving still unmeasured), T-16/T-17/T-18/T-44 (security), T-05 (cost model).
+Done recently: T-77 to T-81 (follow-up rounds, ADR-009 part A), T-69 to T-76 (plan review, ADR-008; T-74's Postgres run waits for CI), T-19 (spend ceilings), T-45 (stitched quotes; saving still unmeasured), T-16/T-17/T-18/T-44 (security), T-05 (cost model).
 
 **0. In flight (decided 2026-12-07, ADR-006 and ADR-007): search control and input hardening, T-60 to T-68.** Read
 `docs/plans/search-control-and-input-hardening.md` first (owner decisions D-1 to D-10 with reasons, verified facts, designs, probe results in section 9).

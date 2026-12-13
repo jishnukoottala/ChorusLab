@@ -9,7 +9,7 @@ export type StreamState = "connecting" | "live" | "reconnecting" | "ended";
  * Subscribe to a run's SSE trace. The browser's EventSource reconnects on its own and sends
  * Last-Event-ID, which the backend uses to replay anything missed (gap-free by `seq`).
  */
-export function useRunEvents(runId: string) {
+export function useRunEvents(runId: string, generation = 0) {
   const [events, setEvents] = useState<TraceEvent[]>([]);
   const [state, setState] = useState<StreamState>("connecting");
 
@@ -27,7 +27,9 @@ export function useRunEvents(runId: string) {
       setState("ended");
     });
     return () => source.close();
-  }, [runId]);
+    // `generation` re-opens an ended stream when a finished run starts again (a follow-up round, ADR-009); the
+    // replay is de-duplicated by seq.
+  }, [runId, generation]);
 
   return { events, state };
 }

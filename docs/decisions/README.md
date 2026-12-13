@@ -13,6 +13,7 @@ it costs. Each ADR states its own limits and the evidence that would make us rev
 | [006](ADR-006-input-screening.md) | Deterministic input gate (injection patterns, content policy) blocks before any LLM call; flagged web pages are dropped | Accepted, implementation pending | No (qualitative) |
 | [007](ADR-007-search-control.md) | Domain lists enforced in our code, absolute Tavily score floor, empty result shown to the user | Accepted (floor value provisional), implementation pending | No (qualitative) |
 | [008](ADR-008-plan-review-loop.md) | Plan review always on for multi-agent runs; edits and notes go back to the planner, at most 3 rounds; 24 h expiry | Accepted, implemented | No (qualitative) |
+| [009](ADR-009-report-check-and-followup.md) | Report check from critic verdicts plus code and one cheap relevance call, no score until calibrated; intent-steered output; bounded follow-up rounds with report versions | Accepted, not implemented | No (qualitative) |
 
 ## How the scored decisions stay honest
 

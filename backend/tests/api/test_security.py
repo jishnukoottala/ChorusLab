@@ -90,7 +90,8 @@ async def test_a_token_cannot_see_or_touch_another_tokens_run(make_api: ApiFacto
     run_id = (await mine.post("/api/runs", json={**TOPIC, "require_plan_approval": True})).json()["id"]
     await api.wait_for(run_id, "awaiting_approval")
 
-    for method, path in [("get", ""), ("get", "/report.md"), ("get", "/events"), ("post", "/cancel"),
+    for method, path in [("get", ""), ("get", "/report.md"), ("get", "/report.pdf"), ("get", "/report.xlsx"),
+                         ("get", "/claims.csv"), ("get", "/events"), ("post", "/cancel"),
                          ("post", "/resume"), ("post", "/approve")]:
         body = {"json": {"action": "reject"}} if path == "/approve" else {}
         response = await getattr(theirs, method)(f"/api/runs/{run_id}{path}", **body)

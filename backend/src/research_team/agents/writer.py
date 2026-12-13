@@ -41,9 +41,13 @@ async def write_report(
     previous: DraftReport | None = None,
     feedback: list[ClaimVerdict] | None = None,
     questions: list[SubQuestion] | None = None,
+    brief: str | None = None,
 ) -> DraftReport:
+    """`brief` is the intent guidance (ADR-009 part C, `intent.writer_brief`); None for the single-question paths."""
     outline_text = "; ".join(outline or ["(choose sensible sections)"])
     parts = [f"Topic: {wrap_user_input('topic', topic)}", f"Outline: {wrap_user_input('outline', outline_text)}"]
+    if brief:
+        parts.append(brief)
     if questions:
         parts.append(render_questions(questions))
     parts.append(f"Evidence:\n{evidence_block}")

@@ -153,6 +153,9 @@ export interface RunResult {
   assessment?: Assessment | null; // multi-agent reports from part B on (ADR-009)
 }
 
+/** What the report is for (ADR-009 part C); fixed once the run starts. */
+export type Intent = "general" | "presentation" | "data_analysis" | "learning" | "decision_brief";
+
 export interface Run {
   id: string;
   topic: string;
@@ -167,6 +170,8 @@ export interface Run {
   error: string | null;
   usage: Usage;
   has_report: boolean;
+  intent: Intent;
+  audience: string | null;
   created_at: string;
   updated_at: string;
   finished_at: string | null;
@@ -254,6 +259,8 @@ export interface CreateRunInput {
   limits?: Partial<Limits>;
   allow_domains?: string[];
   block_domains?: string[];
+  intent?: Intent; // omitted = general
+  audience?: string;
 }
 
 export interface TraceEvent {

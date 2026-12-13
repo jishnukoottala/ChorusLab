@@ -16,6 +16,7 @@ import hashlib
 import re
 import unicodedata
 
+from research_team.agents.intent import MAX_AUDIENCE_CHARS
 from research_team.agents.schemas import (
     MAX_FEEDBACK_CHARS,
     MAX_FOLLOWUP_ITEMS,
@@ -172,6 +173,10 @@ class InputGate:
         outline = [self._screen(item, f"plan.report_outline[{k}]", MAX_OUTLINE_ITEM_CHARS)
                    for k, item in enumerate(plan.report_outline)]
         return ResearchPlan(sub_questions=sub_questions, report_outline=outline)
+
+    def screen_audience(self, text: str | None) -> str | None:
+        """Who the report is for (ADR-009 part C): optional; screened like a topic; blank means none."""
+        return self._screen(text, "audience", MAX_AUDIENCE_CHARS) if text and text.strip() else None
 
     def screen_feedback(self, text: str) -> str:
         """A person's note to the planner during plan review (ADR-008): the same screening as a topic."""

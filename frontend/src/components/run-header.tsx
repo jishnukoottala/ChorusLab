@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { formatDateTime, isTerminal } from "@/lib/format";
+import { intentLabel } from "@/lib/intents";
 import { providerLabel } from "@/lib/providers";
 import type { Run } from "@/lib/types";
 import { StatusBadge } from "./status-badge";
@@ -25,6 +26,8 @@ export function RunHeader({ run, onCancel, onResume }: Props) {
           <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-muted">
             <StatusBadge status={run.status} />
             <span>{run.mode === "multi" ? "Multi-agent" : "Single-agent baseline"}</span>
+            <span>Purpose: {intentLabel(run.intent)}</span>
+            {run.audience && <span>For: {run.audience}</span>}
             <span>Provider: {run.llm_provider ? `${providerLabel(run.llm_provider)} only` : "Automatic"}</span>
             {run.allow_domains.length > 0 && <span>Only: {run.allow_domains.join(", ")}</span>}
             {run.block_domains.length > 0 && <span>Never: {run.block_domains.join(", ")}</span>}

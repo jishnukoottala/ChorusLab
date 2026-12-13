@@ -30,7 +30,7 @@ Do NOT scan the repo or read whole docs to orient. Development spans many sessio
 | Risks | `docs/RISK_REGISTER.md` |
 | Task status (T-nn) or requirement (FR/NFR) | `grep -n "T-nn" docs/PROGRESS.md` (section 5 backlog, section 4 requirements) |
 | Plan review, approval, re-plan, expiry (T-69 to T-76) | `docs/plans/plan-review.md`, ADR-008 |
-| Report check, intent, exports, "not what I needed" follow-ups (T-77 to T-94; follow-ups T-77 to T-81 and report check T-82 to T-86 built, T-87 waits on owner labels, part C not built) | `docs/plans/report-trust-and-intent.md`, ADR-009 |
+| Report check, intent, exports, "not what I needed" follow-ups (T-77 to T-94; follow-ups T-77 to T-81, report check T-82 to T-86 and intent/exports T-89 to T-92 built; T-87 waits on owner labels, T-93 PowerPoint deferred) | `docs/plans/report-trust-and-intent.md`, ADR-009 |
 | Search control, Tavily, domain lists, content policy, prompt-injection gate (T-60 to T-68) | `docs/plans/search-control-and-input-hardening.md`, `config/content_policy.yaml`, ADR-006, ADR-007 |
 
 Refresh "Where the project stands" below whenever a session changes the state (same commit as `PROGRESS.md`).
@@ -47,10 +47,10 @@ Refresh "Where the project stands" below whenever a session changes the state (s
 
 | Task | Command |
 |---|---|
-| Backend tests | `cd backend && uv run pytest -q` (785 pass + 4 xfail, about 28 s, no network, no cost) |
+| Backend tests | `cd backend && uv run pytest -q` (814 pass + 4 xfail, about 32 s, no network, no cost) |
 | Backend lint + types | `cd backend && uv run ruff check . && uv run mypy src` (both must be clean) |
 | Frontend checks | `cd frontend && npm run typecheck && npm run lint` |
-| Browser E2E + WCAG scan | `cd frontend && PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` (55 pass, about 2 min) |
+| Browser E2E + WCAG scan | `cd frontend && PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` (58 pass, about 4 min) |
 | Migrate DB | `cd backend && uv run alembic upgrade head` (**before** first start, or startup fails with `no such table`) |
 | Run API | `cd backend && uv run uvicorn research_team.api.app:create_app --factory --port 8001` |
 | Run UI | `cd frontend && BACKEND_URL=http://127.0.0.1:8001 npm run dev -- --port 3001` |
@@ -185,13 +185,13 @@ docs/           see "Read in this order"
 - Tests for the quote matcher must use a long gap between fragments to exercise the stitched rules: a short gap is also
   accepted by the older whole-quote fuzzy fallback, which runs first (monotonicity), and which tolerates a dropped negation (known gap).
 
-## Where the project stands (2026-12-13, `claude/project-thread-80qty5`)
+## Where the project stands (2026-12-13, `claude/project-thread-gsm0th`)
 
 **Done and tested offline:** backend (graph, agents, gateway with 3 providers, tools, API, persistence, SSE, resume,
 cancel, plan review, aggregate spend ceilings, ellipsis-stitched quote grounding), frontend (login, dashboard, run page,
 plan review, report, claim verification, live trace, usage meters, provider dropdown, spend ceilings panel), single-agent
-baseline, evaluation harness, ADR-001..009, risk register, architecture and evaluation docs. 785 backend tests (+4 xfail),
-55 browser tests including axe WCAG 2.2 AA scans, a security spec, a hostile-report spec and a follow-up spec.
+baseline, evaluation harness, ADR-001..009, risk register, architecture and evaluation docs. 814 backend tests (+4 xfail),
+58 browser tests including axe WCAG 2.2 AA scans, a security spec, a hostile-report spec, a follow-up spec and an intent and downloads spec.
 
 **Plan review (ADR-008, T-69 to T-76, built 2026-12-09):** every multi-agent run pauses after planning (API default
 `require_plan_approval=true`; the eval harness and `tests/offline_run.py` pass false). `POST /runs/{id}/approve` takes
@@ -217,6 +217,14 @@ Off-target sections move to an appendix (never all). A failed AI call never bloc
 "Report check" section in the Markdown. No score until calibrated (T-87 needs the owner's labels and a live eval; T-88 blocked).
 Live spend was held by the owner on 2026-12-13: the relevance call's cost per run is an estimate (about $0.001).
 
+**Intent and downloads (ADR-009 part C, T-89 to T-92, built offline 2026-12-13 on `claude/project-thread-gsm0th`):** `intent`
+(`general` default, `presentation`, `data_analysis`, `learning`, `decision_brief`) and `audience` (input gate) on the new-run form and
+`POST /api/runs`, fixed for the run. `agents/intent.py` adds one guidance line to planner, writer and relevance messages and places
+the intent's lead and tail sections around the planner's outline in code; a general run with no audience sends the old prompts.
+`GET /runs/{id}/report.pdf` (fpdf2, bundled DejaVu Sans in `exports/fonts`), `/report.xlsx` (Questions, Claims, Sources) and
+`/claims.csv`, built from the latest stored report, owner-scoped; untrusted text never becomes a formula or a tag. The 4 topics x
+4 intents eval is not run (live spend on hold); PowerPoint (T-93) deferred by the owner.
+
 **Measured (full eval, OpenAI generator, independent Anthropic judge):** citation accuracy 0.96 in both modes (bar is
 0.85). Multi mode costs $0.151 and takes 54 s per run; single mode $0.064 and 30 s. Multi wins on verbatim quotes (100% vs 90%),
 expectations met (12/12 vs 9/12) and abstaining on thin evidence. ADR-001's revisit trigger is met but the decision is unchanged.
@@ -234,7 +242,7 @@ expectations met (12/12 vs 9/12) and abstaining on thin evidence. ADR-001's revi
 
 ## Next steps, in priority order (functionality first)
 
-Done recently: T-82 to T-86 (report check, ADR-009 part B), T-77 to T-81 (follow-up rounds, ADR-009 part A), T-69 to T-76 (plan review, ADR-008; T-74's Postgres run waits for CI), T-19 (spend ceilings), T-45 (stitched quotes; saving still unmeasured), T-16/T-17/T-18/T-44 (security), T-05 (cost model).
+Done recently: T-89 to T-92 (intent and downloads, ADR-009 part C; intent eval not run), T-82 to T-86 (report check, ADR-009 part B), T-77 to T-81 (follow-up rounds, ADR-009 part A), T-69 to T-76 (plan review, ADR-008; T-74's Postgres run waits for CI), T-19 (spend ceilings), T-45 (stitched quotes; saving still unmeasured), T-16/T-17/T-18/T-44 (security), T-05 (cost model).
 
 **0. In flight (decided 2026-12-07, ADR-006 and ADR-007): search control and input hardening, T-60 to T-68.** Read
 `docs/plans/search-control-and-input-hardening.md` first (owner decisions D-1 to D-10 with reasons, verified facts, designs, probe results in section 9).

@@ -17,7 +17,7 @@ test("a multi-agent run streams a live trace and ends in a verified, cited repor
   const report = page.getByRole("region", { name: "Report", exact: true });
   await expect(report.getByRole("heading", { name: "Vector databases" })).toBeVisible();
   await expect(report.getByRole("link", { name: /Title for/ }).first()).toHaveAttribute("rel", /noopener/);
-  await expect(page.getByRole("link", { name: "Download Markdown" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Download the report" }).getByRole("link", { name: "Markdown" })).toBeVisible();
 
   const claims = page.getByRole("region", { name: "Claim verification" });
   await expect(claims).toContainText("claims were verified against their cited sources");

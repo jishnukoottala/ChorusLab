@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { api } from "@/lib/api";
-import type { ReportVersion } from "@/lib/types";
+import type { Intent, ReportVersion } from "@/lib/types";
 import { ReportView } from "./report-view";
 import { ErrorMessage, fieldClass, Notice } from "./ui";
 
@@ -15,11 +15,13 @@ export function ReportVersions({
   markdown,
   versions,
   newClaims,
+  intent,
 }: {
   runId: string;
   markdown: string;
   versions: ReportVersion[];
   newClaims: number;
+  intent?: Intent;
 }) {
   const latest = versions.at(-1)?.version ?? 1;
   const [chosen, setChosen] = useState<number | null>(null); // null = the latest
@@ -43,7 +45,7 @@ export function ReportVersions({
       .catch((e: Error) => setError(e.message));
   }
 
-  if (versions.length < 2) return <ReportView runId={runId} markdown={markdown} />;
+  if (versions.length < 2) return <ReportView runId={runId} markdown={markdown} intent={intent} />;
 
   const showingEarlier = selected !== latest;
   const shown = showingEarlier ? (loaded[selected] ?? null) : markdown;
@@ -81,5 +83,7 @@ export function ReportVersions({
   if (shown === null) {
     return <ReportView runId={runId} markdown="Loading this version…" version={selected} toolbar={toolbar} />;
   }
-  return <ReportView runId={runId} markdown={shown} version={showingEarlier ? selected : undefined} toolbar={toolbar} />;
+  return (
+    <ReportView runId={runId} markdown={shown} version={showingEarlier ? selected : undefined} toolbar={toolbar} intent={intent} />
+  );
 }

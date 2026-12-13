@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
 import { parseDomains } from "@/lib/format";
+import { INTENTS, MAX_AUDIENCE_CHARS } from "@/lib/intents";
 import { automaticLabel, providerLabel } from "@/lib/providers";
-import type { CreateRunInput, ProviderName, RunMode } from "@/lib/types";
+import type { CreateRunInput, Intent, ProviderName, RunMode } from "@/lib/types";
 import { SiteLists } from "./site-lists";
 import { buttonClass, Card, ErrorMessage, fieldClass } from "./ui";
 
@@ -21,6 +22,8 @@ export function NewRunForm() {
   const router = useRouter();
   const [topic, setTopic] = useState("");
   const [mode, setMode] = useState<RunMode>("multi");
+  const [intent, setIntent] = useState<Intent>("general");
+  const [audience, setAudience] = useState("");
   const [available, setAvailable] = useState<ProviderName[]>([]);
   const [provider, setProvider] = useState<ProviderName | typeof AUTOMATIC>(AUTOMATIC);
   const [maxCost, setMaxCost] = useState("");
@@ -56,6 +59,8 @@ export function NewRunForm() {
     setError(null);
     // Multi-agent runs always pause for plan review (ADR-008); single mode has no plan.
     const input: CreateRunInput = { topic: topic.trim(), mode, require_plan_approval: mode === "multi" };
+    if (intent !== "general") input.intent = intent;
+    if (audience.trim()) input.audience = audience.trim();
     if (provider !== AUTOMATIC) input.llm_provider = provider;
     if (maxCost) input.limits = { max_cost_usd: Number(maxCost) };
     if (parseDomains(allowSites).length) input.allow_domains = parseDomains(allowSites);
@@ -87,6 +92,53 @@ export function NewRunForm() {
             placeholder="e.g. How effective are heat pumps in cold climates?"
             className={fieldClass}
           />
+        </div>
+
+        <fieldset>
+          <legend className="mb-1 text-sm font-medium">What is the report for? (optional)</legend>
+          <div className="space-y-2">
+            {INTENTS.map((i) => (
+              <label key={i.value} className="flex min-h-6 cursor-pointer items-start gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="intent"
+                  value={i.value}
+                  checked={intent === i.value}
+                  onChange={() => setIntent(i.value)}
+                  aria-labelledby={`intent-${i.value}`}
+                  aria-describedby={`intent-${i.value}-help`}
+                  className="mt-1"
+                />
+                <span>
+                  <span id={`intent-${i.value}`} className="font-medium">
+                    {i.label}
+                  </span>
+                  <span id={`intent-${i.value}-help`} className="block text-fg-muted">
+                    {i.help}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <div>
+          <label htmlFor="audience" className="mb-1 block text-sm font-medium">
+            Who will read it? (optional)
+          </label>
+          <input
+            id="audience"
+            type="text"
+            maxLength={MAX_AUDIENCE_CHARS}
+            value={audience}
+            onChange={(e) => setAudience(e.target.value)}
+            placeholder="e.g. the board of a small clinic"
+            aria-describedby="audience-help"
+            className={fieldClass}
+          />
+          <p id="audience-help" className="mt-1 text-xs text-fg-muted">
+            The purpose and audience shape the plan and the report, and cannot be changed once the run starts.
+          </p>
         </div>
 
         <fieldset>

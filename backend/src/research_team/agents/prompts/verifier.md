@@ -19,3 +19,6 @@ For every question, say whether the claims in the report answer it:
 - "no": the claims do not answer it.
 
 Give one short sentence of reason for each. Return every section id and every question id exactly once.
+
+When a report purpose is given, judge relevance against it too: a section the purpose requires (for example "Risks"
+in a decision brief) is core when its claims serve the topic.

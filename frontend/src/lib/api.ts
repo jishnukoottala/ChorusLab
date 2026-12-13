@@ -51,6 +51,8 @@ export const api = {
   cancelRun: (id: string) => post<void>(`/runs/${id}/cancel`),
   resumeRun: (id: string) => post<void>(`/runs/${id}/resume`),
   reportUrl: (id: string) => `${BASE}/runs/${id}/report.md`,
+  /** Built on the server from the latest report (ADR-009 part C). */
+  exportUrl: (id: string, file: "report.pdf" | "report.xlsx" | "claims.csv") => `${BASE}/runs/${id}/${file}`,
   requestFollowup: (id: string, body: FollowupRequest) => post<void>(`/runs/${id}/followup`, body),
   /** A gap plan takes approve or reject only (ADR-009). */
   decideFollowup: (id: string, action: "approve" | "reject") => post<void>(`/runs/${id}/approve`, { action }),

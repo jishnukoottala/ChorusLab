@@ -18,7 +18,7 @@ from research_team.tools.sanitize import wrap_user_input
 
 
 async def run_single_agent(
-    deps: AgentDeps, topic: str
+    deps: AgentDeps, topic: str, brief: str | None = None
 ) -> tuple[DraftReport, dict[str, Source], dict[str, ClaimVerdict]]:
     sources: dict[str, Source] = {}
     max_searches = deps.config.single_agent_max_searches
@@ -45,7 +45,8 @@ async def run_single_agent(
             sources.setdefault(source.id, source)
 
     deps.ctx.budget.record_step()
-    draft = await write_report(deps, topic, outline=[], evidence_block=render_sources(list(sources.values())))
+    draft = await write_report(deps, topic, outline=[], evidence_block=render_sources(list(sources.values())),
+                               brief=brief)
     verdicts = {
         cid: ClaimVerdict(
             claim_id=cid,

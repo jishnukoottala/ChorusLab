@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from research_team.agents.intent import DEFAULT_INTENT, MAX_AUDIENCE_CHARS, Intent
 from research_team.agents.schemas import (
     MAX_FEEDBACK_CHARS,
     MAX_FOLLOWUP_TEXT_CHARS,
@@ -45,6 +46,10 @@ class CreateRunIn(BaseModel):
     # Sites to use exclusively / never use (ADR-007). Bare domains only; anything else is refused, not repaired.
     allow_domains: list[str] = Field(default_factory=list)
     block_domains: list[str] = Field(default_factory=list)
+    # What the report is for and who reads it (ADR-009 part C). Fixed once the run starts. The input gate enforces the
+    # audience limit with a readable message; this bound only caps the body.
+    intent: Intent = DEFAULT_INTENT
+    audience: str | None = Field(default=None, max_length=4 * MAX_AUDIENCE_CHARS)
 
     @field_validator("topic")
     @classmethod
@@ -222,6 +227,8 @@ class RunOut(BaseModel):
     error: str | None
     usage: UsageOut
     has_report: bool
+    intent: str = "general"
+    audience: str | None = None
     created_at: datetime
     updated_at: datetime
     finished_at: datetime | None
@@ -233,6 +240,7 @@ class RunOut(BaseModel):
             allow_domains=list(run.allow_domains or []), block_domains=list(run.block_domains or []),
             require_plan_approval=run.require_plan_approval, limits=run.limits, plan=run.plan,
             error=run.error, has_report=bool(run.report_markdown),
+            intent=run.intent or "general", audience=run.audience,
             usage=UsageOut(steps=run.steps, tokens_in=run.tokens_in, tokens_out=run.tokens_out,
                            cost_usd=run.cost_usd),
             created_at=run.created_at, updated_at=run.updated_at, finished_at=run.finished_at,

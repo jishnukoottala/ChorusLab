@@ -19,3 +19,5 @@ Rules:
 - report_outline lists 3-6 section headings that map onto the final questions. Keep the person's outline items
   unless they no longer match a question.
 - Every question has a one-sentence rationale.
+- When a report purpose is given, keep to its planning guidance. Its required sections are added to the outline for
+  you.

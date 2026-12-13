@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from research_team.agents.deps import AgentDeps
+from research_team.agents.intent import apply_outline, planner_brief
 from research_team.agents.prompts import load_prompt
 from research_team.agents.schemas import (
     MAX_OUTLINE_ITEM_CHARS,
@@ -22,18 +23,27 @@ from research_team.tools.sanitize import wrap_user_input
 PLANNER_MAX_OUTPUT_TOKENS = 1_500
 
 
-async def create_plan(deps: AgentDeps, topic: str) -> ResearchPlan:
+async def create_plan(
+    deps: AgentDeps, topic: str, intent: str | None = None, audience: str | None = None
+) -> ResearchPlan:
+    """The intent steers the questions through a guidance line and fixes the outline's lead and tail sections in code
+    (ADR-009 part C)."""
     request = LLMRequest(
         purpose="planner.plan",
         tier=ModelTier.STRONG,
         system=load_prompt("planner", today=deps.ctx.today, MAX_SUB_QUESTIONS=deps.config.max_sub_questions),
-        messages=(Message("user", f"Research topic:\n{wrap_user_input('topic', topic)}"),),
+        messages=(Message("user", "\n\n".join(filter(None, [
+            f"Research topic:\n{wrap_user_input('topic', topic)}", planner_brief(intent, audience)]))),),
         response_schema=ResearchPlan,
         max_output_tokens=PLANNER_MAX_OUTPUT_TOKENS,
         route=deps.config.planner_route,
     )
     plan, _ = await deps.gateway.structured(request, ResearchPlan, deps.ctx)
-    return normalize_plan(plan, deps.config.max_sub_questions)
+    return with_intent_outline(normalize_plan(plan, deps.config.max_sub_questions), intent)
+
+
+def with_intent_outline(plan: ResearchPlan, intent: str | None) -> ResearchPlan:
+    return plan.model_copy(update={"report_outline": apply_outline(plan.report_outline, intent)})
 
 
 def normalize_plan(plan: ResearchPlan, max_sub_questions: int) -> ResearchPlan:
@@ -74,9 +84,11 @@ def _render_plan(plan: ResearchPlan) -> str:
     return "\n".join(lines)
 
 
-def _revision_message(topic: str, current: ResearchPlan, edits: ResearchPlan | None, feedback: str | None) -> str:
+def _revision_message(
+    topic: str, current: ResearchPlan, edits: ResearchPlan | None, feedback: str | None, brief: str
+) -> str:
     """Person-written text (the edited plan, the note) is wrapped as user input; the guidance lines are ours."""
-    parts = [f"Research topic:\n{wrap_user_input('topic', topic)}",
+    parts = [f"Research topic:\n{wrap_user_input('topic', topic)}", *([brief] if brief else []),
              f"The plan you wrote earlier:\n{_render_plan(current)}"]
     if edits is not None:
         before = {sq.id: sq for sq in current.sub_questions}
@@ -96,14 +108,16 @@ def _revision_message(topic: str, current: ResearchPlan, edits: ResearchPlan | N
 
 
 async def revise_plan(
-    deps: AgentDeps, topic: str, current: ResearchPlan, edits: ResearchPlan | None, feedback: str | None
+    deps: AgentDeps, topic: str, current: ResearchPlan, edits: ResearchPlan | None, feedback: str | None,
+    intent: str | None = None, audience: str | None = None,
 ) -> tuple[ResearchPlan, PlanChanges]:
     """One planner round: the person's edits and note go back to the planner, and code makes sure the person wins."""
     request = LLMRequest(
         purpose="planner.revise",
         tier=ModelTier.STRONG,
         system=load_prompt("planner_revise", today=deps.ctx.today, MAX_SUB_QUESTIONS=deps.config.max_sub_questions),
-        messages=(Message("user", _revision_message(topic, current, edits, feedback)),),
+        messages=(Message("user", _revision_message(topic, current, edits, feedback,
+                                                    planner_brief(intent, audience))),),
         response_schema=ResearchPlan,
         max_output_tokens=PLANNER_MAX_OUTPUT_TOKENS,
         route=deps.config.planner_route,
@@ -111,7 +125,7 @@ async def revise_plan(
     proposed, _ = await deps.gateway.structured(request, ResearchPlan, deps.ctx)
     if edits is not None:
         proposed = keep_person_edits(proposed, current, edits, deps.config.max_sub_questions)
-    revised = normalize_plan(proposed, deps.config.max_sub_questions)
+    revised = with_intent_outline(normalize_plan(proposed, deps.config.max_sub_questions), intent)
     return revised, describe_changes(current, proposed, revised)
 
 

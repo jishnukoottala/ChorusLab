@@ -7,7 +7,7 @@ import json
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
-from fastapi.responses import PlainTextResponse, StreamingResponse
+from fastapi.responses import PlainTextResponse, Response, StreamingResponse
 
 from research_team.agents.schemas import FollowupDecision, PlanDecision
 from research_team.api.schemas import (
@@ -27,6 +27,8 @@ from research_team.container import Container
 from research_team.core.budget import RunLimits
 from research_team.core.domains import DomainPolicy
 from research_team.events import PublishedEvent
+from research_team.exports.pdf import to_pdf
+from research_team.exports.tables import XLSX_MEDIA_TYPE, to_csv, to_xlsx
 from research_team.persistence.models import RunEventRecord, RunRecord
 from research_team.service import TERMINAL, RunNotFoundError, RunRequest
 
@@ -50,6 +52,7 @@ async def create_run(
 ) -> RunOut:
     s, req = c.settings, body.limits or LimitsIn()
     topic = screened(request, caller.owner, lambda: c.gate.screen_topic(body.topic))  # before any run exists (ADR-006)
+    audience = screened(request, caller.owner, lambda: c.gate.screen_audience(body.audience))
     if body.llm_provider is not None and body.llm_provider not in c.gateway.provider_names:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -68,6 +71,7 @@ async def create_run(
         topic=topic, mode=body.mode, require_plan_approval=body.require_plan_approval,
         limits=limits, owner=caller.owner, user_id=caller.user_id, login=caller.login, llm_provider=body.llm_provider,
         allow_domains=tuple(body.allow_domains), block_domains=tuple(body.block_domains),
+        intent=body.intent, audience=audience,
     ))
     return RunOut.of(run)
 
@@ -110,6 +114,41 @@ async def download_report(run: RunRecord = Depends(owned_run)) -> PlainTextRespo
         return PlainTextResponse("No report available for this run yet.", status_code=404)
     return PlainTextResponse(run.report_markdown, media_type="text/markdown; charset=utf-8", headers={
         "Content-Disposition": f'attachment; filename="research-report-{run.id[:8]}.md"'})
+
+
+def _export_name(run: RunRecord, extension: str) -> dict[str, str]:
+    return {"Content-Disposition": f'attachment; filename="research-report-{run.id[:8]}.{extension}"'}
+
+
+def _require_report(run: RunRecord) -> None:
+    if not run.report_markdown or not run.result:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No report available for this run yet.")
+
+
+@router.get("/{run_id}/report.pdf", response_class=Response)
+async def download_pdf(run: RunRecord = Depends(owned_run), c: Container = Depends(container)) -> Response:
+    """The latest report as PDF, report check included (T-91, FR-16). Built on request from the stored report."""
+    _require_report(run)
+    assert run.report_markdown is not None
+    body = await asyncio.to_thread(to_pdf, run.report_markdown, run_id=run.id, intent=run.intent,
+                                   generated=c.service.clock().date())
+    return Response(body, media_type="application/pdf", headers=_export_name(run, "pdf"))
+
+
+@router.get("/{run_id}/report.xlsx", response_class=Response)
+async def download_xlsx(run: RunRecord = Depends(owned_run)) -> Response:
+    """Questions, claims and sources sheets (T-92)."""
+    _require_report(run)
+    body = await asyncio.to_thread(to_xlsx, run.result or {}, run.topic, run.intent)
+    return Response(body, media_type=XLSX_MEDIA_TYPE, headers=_export_name(run, "xlsx"))
+
+
+@router.get("/{run_id}/claims.csv", response_class=Response)
+async def download_csv(run: RunRecord = Depends(owned_run)) -> Response:
+    """The claims sheet as CSV (T-92)."""
+    _require_report(run)
+    return Response(to_csv(run.result or {}), media_type="text/csv; charset=utf-8", headers={
+        "Content-Disposition": f'attachment; filename="research-claims-{run.id[:8]}.csv"'})
 
 
 @router.get("/{run_id}/versions/{version}/report.md", response_class=PlainTextResponse)

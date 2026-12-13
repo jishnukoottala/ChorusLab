@@ -20,3 +20,6 @@ Rules:
 - When a follow-up request is given: keep every claim of the previous draft unchanged unless the request says it
   is off target, add claims and sections that answer the request from the new evidence, follow the sections the
   plan says to change or add, and say in "limitations" what the new evidence could not answer.
+- When a report purpose is given, follow its writing guidance and put the claims under its required sections in
+  order. Leave out a required section you have no evidence for rather than padding it. Every sentence is still a
+  cited claim: never add an unsourced recommendation or opinion.

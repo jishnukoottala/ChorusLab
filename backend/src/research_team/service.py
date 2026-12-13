@@ -1,4 +1,5 @@
-"""Run lifecycle: start, execute (graph or single-agent), plan review, cancel, resume (FR-08/09/11, ADR-008)."""
+"""Run lifecycle: start, execute (graph or single-agent), plan review, follow-up rounds, cancel, resume
+(FR-08/09/11/20, ADR-008, ADR-009)."""
 
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from langgraph.types import Command
 
 from research_team.agents.deps import AgentConfig, AgentDeps, Source
 from research_team.agents.report import render_report
-from research_team.agents.schemas import ClaimVerdict, DraftReport, PlanDecision
+from research_team.agents.schemas import ClaimVerdict, DraftReport, FollowupDecision, FollowupRequest, PlanDecision
 from research_team.agents.single_agent import run_single_agent
 from research_team.core.budget import BudgetGuard, RunLimits, Usage, describe_stop
 from research_team.core.context import RunContext, TraceEvent
@@ -26,13 +27,14 @@ from research_team.core.spend import DAILY_WINDOW, MONTHLY_WINDOW, SpendCeilings
 from research_team.events import BusEmitter, RunEventBus
 from research_team.llm.base import AllProvidersFailedError
 from research_team.observability.tracing import Tracer
-from research_team.persistence.models import RunRecord
+from research_team.persistence.models import ReportVersionRecord, RunRecord
 from research_team.persistence.repository import RunRepository
 
 logger = logging.getLogger(__name__)
 TERMINAL = {"completed", "completed_with_warnings", "failed", "cancelled", "budget_exceeded", "expired"}
 AWAITING = "awaiting_approval"
 RESUMABLE = {"interrupted", "failed"}
+FOLLOWUP_FROM = {"completed", "completed_with_warnings", "budget_exceeded"}  # finished with a report (ADR-009)
 DepsFactory = Callable[[RunContext, AgentConfig], AgentDeps]
 
 
@@ -64,6 +66,30 @@ class RunRequest:
     block_domains: tuple[str, ...] = ()
     user_id: str | None = None  # the signed-in person ("gh:<id>"); None for token callers
     login: str | None = None  # their display login, stored on their users row
+
+@dataclass(frozen=True)
+class FollowupPolicy:
+    """Bounds on "Not what I needed" rounds (ADR-009). Each round gets its own allowance on top of what the run has
+    already spent, so a follow-up never pushes the original run over its cap."""
+
+    max_rounds: int = 2  # approved rounds per run
+    max_cost_usd: float = 0.15  # per round
+    max_steps: int = 40  # per round
+    max_tokens: int = 300_000  # per round
+
+
+@dataclass(frozen=True)
+class FollowupState:
+    """Where a run stands on follow-ups, from persisted events (so it survives a restart)."""
+
+    round: int  # approved rounds so far
+    max_rounds: int
+    can_request: bool
+    cap_usd: float  # the allowance of one round
+    pending_plan: dict[str, Any] | None  # the gap plan awaiting an answer
+    awaiting_since: datetime | None
+    expires_at: datetime | None
+
 
 @dataclass(frozen=True)
 class PlanReviewState:
@@ -101,6 +127,7 @@ class RunService:
         spend_ceilings: SpendCeilings,
         blocked_domains: tuple[str, ...] = (),
         plan_approval_ttl: timedelta = timedelta(hours=24),
+        followup: FollowupPolicy = FollowupPolicy(),
     ) -> None:
         self._repo = repository
         self._bus = bus
@@ -114,6 +141,7 @@ class RunService:
         self._start_lock = asyncio.Lock()  # check-then-create must be atomic, or two requests both pass the check
         self._active: dict[str, _RunHandle] = {}
         self._plan_approval_ttl = plan_approval_ttl
+        self._followup = followup
         self.clock: Callable[[], datetime] = lambda: datetime.now(UTC)  # a test seam for plan expiry
 
     @property
@@ -165,6 +193,8 @@ class RunService:
             run = await self.expire_if_overdue(await self._require(run_id))
             if run.status != AWAITING or run_id in self._active:
                 raise RunConflictError(f"run is {run.status}, not awaiting approval")
+            if await self.awaiting_followup(run):
+                raise RunConflictError("this run awaits an answer to a follow-up plan, not a research plan")
             if decision.action == "revise":
                 rounds = await self._repo.count_events(run_id, "plan_revised")
                 if rounds >= self._agent_config.plan_max_rounds:
@@ -182,7 +212,7 @@ class RunService:
 
     async def plan_review(self, run: RunRecord) -> PlanReviewState | None:
         """The review state of a paused run, from its persisted events (so it survives a restart); None otherwise."""
-        if run.status != AWAITING:
+        if run.status != AWAITING or await self.awaiting_followup(run):
             return None
         paused = await self._repo.last_event(run.id, AWAITING)
         since = _aware(paused.created_at if paused is not None else run.updated_at)
@@ -197,6 +227,8 @@ class RunService:
         because a sleeping free instance cannot keep a timer. The graph checkpoint is left as is (retention is T-20)."""
         if run.status != AWAITING or run.id in self._active:
             return run
+        if await self.awaiting_followup(run):
+            return await self._expire_followup_if_overdue(run)
         review = await self.plan_review(run)
         now = self.clock()
         if review is None or now < review.expires_at:
@@ -240,7 +272,105 @@ class RunService:
             return
         if run.status in TERMINAL:
             raise RunConflictError(f"run is already {run.status}")
+        if await self.awaiting_followup(run):  # cancelling a gap plan keeps the report it was about
+            await self._end_followup(run_id, AWAITING, "followup_cancelled")
+            return
         await self._repo.update(run_id, status="cancelled", finished_at=datetime.now(UTC))
+
+    # --- follow-up rounds (ADR-009) ----------------------------------------------------
+
+    async def request_followup(self, run_id: str, request: FollowupRequest) -> None:
+        """"Not what I needed": plan only the gaps, then pause for the person's answer before any search.
+
+        The input gate has already screened the request. The round gets its own allowance on top of what the run has
+        spent (`FollowupPolicy`), reserved against the aggregate ceilings now and re-checked on approval."""
+        async with self._start_lock:
+            run = await self.expire_if_overdue(await self._require(run_id))
+            if run.mode != "multi" or run.status not in FOLLOWUP_FROM or not run.report_markdown \
+                    or run_id in self._active:
+                raise RunConflictError(f"a follow-up needs a finished multi-agent report; this run is {run.status}")
+            used = await self._repo.count_events(run_id, "followup_approved")
+            if used >= self._followup.max_rounds:
+                raise RunConflictError(f"this run already had {used} follow-up rounds, the most a run allows")
+            cap = self._followup.max_cost_usd
+            await self._ensure_within_spend_ceilings(cap)
+            await self._ensure_within_user_ceiling(run.owner, run.user_id, cap)
+            self._ensure_capacity()
+            limits = RunLimits(**run.limits)
+            round_limits = RunLimits(
+                max_steps=run.steps + self._followup.max_steps,
+                max_tokens=run.tokens_in + run.tokens_out + self._followup.max_tokens,
+                max_cost_usd=round(run.cost_usd + cap, 6), max_revisions=limits.max_revisions)
+            if not await self._repo.update_if_status(run_id, run.status, status="running", error=None,
+                                                     limits=asdict(round_limits)):
+                raise RunConflictError("the run changed while the follow-up was being requested")
+            # Counts only, never the person's text (that lives in the graph state and the saved version).
+            await self._bus.publish(run_id, TraceEvent(type="followup_requested", agent="system", payload={
+                "round": used + 1, "from_status": run.status, "from_error": run.error, "cap_usd": cap,
+                "questions": len(request.missing_questions), "sections": len(request.missing_sections),
+                "angle": request.angle is not None, "note": request.note is not None}))
+            self._spawn(run_id, {
+                "followup_request": request.model_dump(), "followup_round": used + 1, "followup_drafted": False,
+                "followup_plan": None, "followup_decision": None, "max_revisions": 1, "outcome": ""})
+
+    async def answer_followup(self, run_id: str, decision: FollowupDecision) -> None:
+        """Approve the gap plan as shown, or reject it (the report stays as it was and no round is used)."""
+        async with self._start_lock:
+            run = await self.expire_if_overdue(await self._require(run_id))
+            if run.status != AWAITING or run_id in self._active or not await self.awaiting_followup(run):
+                raise RunConflictError(f"run is {run.status}, not awaiting an answer to a follow-up plan")
+            if decision.action == "approve":
+                remaining = max(0.0, float(run.limits.get("max_cost_usd", 0.0)) - run.cost_usd)
+                await self._ensure_within_spend_ceilings(remaining)
+                await self._ensure_within_user_ceiling(run.owner, run.user_id, remaining)
+            self._ensure_capacity()
+            if not await self._repo.update_if_status(run_id, AWAITING, status="running", error=None):
+                raise RunConflictError("run is no longer awaiting approval")
+            self._spawn(run_id, Command(resume=decision.model_dump()))
+
+    async def awaiting_followup(self, run: RunRecord) -> bool:
+        """True if the run is paused on a gap plan rather than on its research plan."""
+        if run.status != AWAITING:
+            return False
+        paused = await self._repo.last_event(run.id, AWAITING)
+        return paused is not None and paused.payload.get("kind") == "followup"
+
+    async def followup_state(self, run: RunRecord) -> FollowupState | None:
+        if run.mode != "multi":
+            return None
+        used = await self._repo.count_events(run.id, "followup_approved")
+        pending, since, expires = None, None, None
+        if await self.awaiting_followup(run):
+            paused = await self._repo.last_event(run.id, AWAITING)
+            assert paused is not None
+            pending, since = paused.payload.get("followup_plan"), _aware(paused.created_at)
+            expires = since + self._plan_approval_ttl
+        can_request = (run.status in FOLLOWUP_FROM and bool(run.report_markdown) and used < self._followup.max_rounds
+                       and run.id not in self._active)
+        return FollowupState(used, self._followup.max_rounds, can_request, self._followup.max_cost_usd, pending,
+                             since, expires)
+
+    async def _followup_from(self, run_id: str) -> tuple[str, dict[str, Any]]:
+        """The status (and error, say why a budget stop) the run had before its latest follow-up request: where it
+        returns if the round does not run."""
+        requested = await self._repo.last_event(run_id, "followup_requested")
+        payload = requested.payload if requested is not None else {}
+        status = str(payload.get("from_status", "completed"))
+        return (status if status in FOLLOWUP_FROM else "completed"), {"error": payload.get("from_error")}
+
+    async def _end_followup(self, run_id: str, expected: str, event: str) -> None:
+        """A gap plan that will not run (cancelled or expired): the run goes back to its report as it was. The graph
+        stays paused at the gap plan; the next request starts again from START, which LangGraph allows (T-77)."""
+        status, fields = await self._followup_from(run_id)
+        if await self._repo.update_if_status(run_id, expected, status=status, **fields):
+            await self._bus.publish(run_id, TraceEvent(type=event, agent="system", payload={"status": status}))
+            self._bus.forget(run_id)
+
+    async def _expire_followup_if_overdue(self, run: RunRecord) -> RunRecord:
+        state = await self.followup_state(run)
+        if state is not None and state.expires_at is not None and self.clock() >= state.expires_at:
+            await self._end_followup(run.id, AWAITING, "followup_expired")
+        return await self._require(run.id)
 
     async def shutdown(self) -> None:
         """Cancel in-flight runs; they persist as 'interrupted' and can be resumed later."""
@@ -301,6 +431,7 @@ class RunService:
         )
         deps = self._deps_factory(ctx, replace(self._agent_config, require_plan_approval=run.require_plan_approval))
         await self._repo.update(run_id, status="running", error=None)
+        in_followup = run.mode == "multi" and bool(run.report_markdown)  # only a finished report has one before the end
         resumed = payload is None or isinstance(payload, Command)
         started = {"mode": run.mode, "resumed": resumed, "llm_provider": run.llm_provider or "auto"}
         await ctx.emit(TraceEvent(type="run_started", agent="system", payload=started))
@@ -312,7 +443,7 @@ class RunService:
                 if run.mode == "single":
                     status, fields = await self._run_single(deps, run.topic)
                 else:
-                    status, fields = await self._run_graph(deps, run_id, payload, limits)
+                    status, fields = await self._run_graph(deps, run_id, payload, limits, in_followup)
         except BudgetExceededError as exc:
             partial = await self._partial_report(run_id, run.mode)
             await ctx.emit(TraceEvent(type="budget_stopped", agent="system",
@@ -330,13 +461,17 @@ class RunService:
             logger.exception("Run %s crashed", run_id)
             status, fields = "failed", {"error": f"internal error: {exc!r}"[:2_000]}
         finally:
-            await self._finish(run_id, ctx, status, fields)
+            if in_followup and status == "cancelled":
+                status, fields = await self._followup_from(run_id)  # a cancelled round keeps the report it was about
+            await self._finish(run_id, run.mode, ctx, status, fields)
         if shutdown:
             raise asyncio.CancelledError
 
-    async def _finish(self, run_id: str, ctx: RunContext, status: str, fields: dict[str, Any]) -> None:
+    async def _finish(self, run_id: str, mode: str, ctx: RunContext, status: str, fields: dict[str, Any]) -> None:
         spent = ctx.budget.spent
         terminal = status in TERMINAL
+        if terminal and fields.get("report_markdown") and fields.get("result"):
+            fields = await self._save_version(run_id, mode, fields, spent.cost_usd)
         await self._repo.update(
             run_id, status=status, steps=spent.steps, tokens_in=spent.tokens_in, tokens_out=spent.tokens_out,
             cost_usd=round(spent.cost_usd, 6), finished_at=datetime.now(UTC) if terminal else None, **fields,
@@ -356,10 +491,18 @@ class RunService:
         return config
 
     async def _run_graph(
-        self, deps: AgentDeps, run_id: str, payload: Any, limits: RunLimits
+        self, deps: AgentDeps, run_id: str, payload: Any, limits: RunLimits, in_followup: bool = False
     ) -> tuple[str, dict[str, Any]]:
         state = await self._graph.ainvoke(payload, self._graph_config(run_id, limits), context=deps)
-        if state.get("__interrupt__"):
+        interrupts = state.get("__interrupt__") or ()
+        if interrupts and interrupts[0].value.get("kind") == "followup":
+            value = interrupts[0].value
+            await deps.ctx.emit(TraceEvent(type=AWAITING, agent="system", payload={
+                "kind": "followup", "followup_plan": value["followup_plan"], "round": value["round"]}))
+            return AWAITING, {}
+        if in_followup and (state.get("followup_decision") or {}).get("action") == "reject":
+            return await self._followup_from(run_id)  # the report stays as it was
+        if interrupts:
             await deps.ctx.emit(TraceEvent(type=AWAITING, agent="system", payload={
                 "plan": state["plan"], "round": state.get("plan_rounds", 0)}))
             return AWAITING, {"plan": state["plan"]}
@@ -389,6 +532,33 @@ class RunService:
         values.update(report_markdown=rendered.markdown, citations=rendered.citation_numbers)
         return {"plan": values.get("plan"), **self._report_fields(values)}
 
+    async def _save_version(self, run_id: str, mode: str, fields: dict[str, Any], cost_usd: float) -> dict[str, Any]:
+        """Keep every report (ADR-009). The run row still holds the previous report here. A round that ends with the
+        draft it started from (a cap hit before the writer, say) saves no version and keeps the latest one's fields.
+        A follow-up version marks the claims that are new since the previous version."""
+        versions = list(await self._repo.versions(run_id))
+        run = await self._require(run_id)
+        draft = fields["result"].get("draft")
+        if versions and versions[-1].result.get("draft") == draft:
+            return {**fields, "report_markdown": versions[-1].report_markdown, "result": versions[-1].result}
+        if not versions and run.report_markdown and run.result:  # a report from before versions were kept
+            versions.append(await self._repo.add_version(ReportVersionRecord(
+                run_id=run_id, version=1, trigger="initial", request=None, report_markdown=run.report_markdown,
+                result={**run.result, "version": 1, "new_claims": []}, cost_usd=run.cost_usd)))
+        number = len(versions) + 1
+        request: dict[str, Any] | None = None
+        new_claims: list[str] = []
+        if versions:
+            if mode == "multi":
+                request = (await self._graph.aget_state(self._graph_config(run_id))).values.get("followup_request")
+            before = {c.text for c in _claims(versions[-1].result.get("draft"))}
+            new_claims = [c.id for c in _claims(draft) if c.text not in before]
+        result = {**fields["result"], "version": number, "new_claims": new_claims}
+        await self._repo.add_version(ReportVersionRecord(
+            run_id=run_id, version=number, trigger="followup" if versions else "initial", request=request,
+            report_markdown=fields["report_markdown"], result=result, cost_usd=round(cost_usd, 6)))
+        return {**fields, "result": result}
+
     @staticmethod
     def _report_fields(state: dict[str, Any]) -> dict[str, Any]:
         citations: dict[str, int] = state.get("citations", {})
@@ -403,3 +573,7 @@ class RunService:
             "result": {"sources": sources, "verdicts": state.get("verdicts", []),
                        "revisions": state.get("revisions", 0), "draft": state.get("draft")},
         }
+
+
+def _claims(draft: dict[str, Any] | None) -> list[Any]:
+    return DraftReport.model_validate(draft).all_claims() if draft else []

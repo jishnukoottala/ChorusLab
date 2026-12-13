@@ -32,6 +32,8 @@ class ResearchState(TypedDict, total=False):
     followup_request: dict[str, Any] | None  # the screened request; cleared when the round ends
     followup_plan: dict[str, Any] | None  # the gap plan shown to the person
     followup_decision: dict[str, Any] | None  # approve | reject, from the interrupt
+    followup_round: int  # 1, 2, ...: set by the service with the request
+    followup_drafted: bool  # the writer has revised the draft for this round's request (later writes are revisions)
 
 
 class ResearchTask(TypedDict):

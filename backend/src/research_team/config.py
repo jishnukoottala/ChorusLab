@@ -138,6 +138,9 @@ class Settings(BaseSettings):
     # Plan review (ADR-008): planner revisions a person may ask for per run, and how long a paused plan waits.
     plan_max_rounds: int = Field(default=3, ge=0)
     plan_approval_ttl_hours: float = Field(default=24.0, gt=0)
+    # "Not what I needed" follow-up rounds (ADR-009): approved rounds per run, and each round's own cost allowance.
+    followup_max_rounds: int = Field(default=2, ge=0)
+    followup_max_cost_usd: float = Field(default=0.15, gt=0)
     max_revisions: int = 2
     max_steps: int = 40
     max_tokens: int = 300_000

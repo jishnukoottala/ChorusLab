@@ -13,6 +13,7 @@ from research_team.agents.schemas import (
     CriticAssessment,
     DraftReport,
     EvidenceItem,
+    GapPlan,
     ReportSection,
     ResearchNotes,
     ResearchPlan,
@@ -61,6 +62,29 @@ def revise_like_a_planner(message: str) -> str:
     first = plan.sub_questions[0]
     first.question, first.search_queries = f"{first.question.rstrip('?')} ({note})?", [f"fresh {note}"[:200]]
     return plan.model_dump_json()
+
+
+def plan_gaps_like_a_planner(message: str) -> str:
+    """One gap question per missing question the person named (searches from its words); none for an angle alone."""
+    asked = re.findall(r"^Missing question: (.+)$", _section(message, "<followup_request>", "</followup_request>"),
+                       re.M)
+    questions = [SubQuestion(id="x", question=q, search_queries=[f"gap {q.lower().rstrip('?')}"[:200]],
+                             rationale="Asked for by the person") for q in asked]
+    return GapPlan(sub_questions=questions, sections_to_change=["Overview"],
+                   new_sections=["Follow-up"] if questions else []).model_dump_json()
+
+
+def revise_for_followup_like_a_writer(message: str) -> str:
+    """A well-behaved follow-up revision: every previous claim kept as it was, one new claim per new source."""
+    previous = DraftReport.model_validate_json(_section(message, "Previous draft (JSON):\n", "\n\nFollow-up request"))
+    new_claims = []
+    for sid, body in SOURCE_RE.findall(message.split("New evidence:\n", 1)[-1]):
+        quote = (EVIDENCE_RE.findall(body) or [""])[0]
+        new_claims.append(Claim(id="c", text=f"New claim grounded in {sid}.", citations=[sid], quote=quote))
+    sections = list(previous.sections)
+    if new_claims:
+        sections.append(ReportSection(heading="Follow-up", claims=new_claims))
+    return DraftReport(title=previous.title, sections=sections).model_dump_json()
 
 
 class FakeSearch:
@@ -128,6 +152,10 @@ def research_llm(
             evidence = [EvidenceItem(source_id=sid, quote=body.split("\n\n", 1)[1].split(". ")[0] + ".", relevance="r")
                         for sid, body in SOURCE_RE.findall(message)]
             return ResearchNotes(summary="s", evidence=evidence).model_dump_json()
+        if request.purpose == "planner.followup":
+            return plan_gaps_like_a_planner(message)
+        if request.purpose == "writer.followup":
+            return revise_for_followup_like_a_writer(message)
         if request.purpose.startswith("writer") or request.purpose == "single_agent.write":
             claims = []
             for sid, body in SOURCE_RE.findall(message):

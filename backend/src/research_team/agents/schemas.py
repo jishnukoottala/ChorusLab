@@ -15,6 +15,10 @@ MAX_QUERY_CHARS = 200
 MAX_RATIONALE_CHARS = 300
 MAX_OUTLINE_ITEM_CHARS = 120
 MAX_FEEDBACK_CHARS = 500  # the person's note to the planner during plan review (ADR-008)
+# A "Not what I needed" follow-up request (ADR-009, FR-20). Rejected by the input gate past these, never truncated.
+MAX_FOLLOWUP_ITEMS = 3  # missing questions; also wanted sections
+MAX_FOLLOWUP_TEXT_CHARS = 300  # one missing question, or the different angle
+MAX_GAP_QUESTIONS = 3  # what the gap planner may add per round (truncated in code)
 
 
 class SubQuestion(BaseModel):
@@ -37,6 +41,37 @@ class PlanDecision(BaseModel):
     action: Literal["approve", "reject", "revise"]
     edits: ResearchPlan | None = None  # only with "revise": the person's edited plan
     feedback: str | None = None  # only with "revise": a note to the planner
+
+
+class FollowupRequest(BaseModel):
+    """What a person says is missing from a finished report (ADR-009). Every string is screened by the input gate."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    missing_questions: list[str] = Field(default_factory=list)
+    missing_sections: list[str] = Field(default_factory=list)
+    angle: str | None = None
+    note: str | None = None
+
+    def is_empty(self) -> bool:
+        return not (self.missing_questions or self.missing_sections or self.angle or self.note)
+
+
+class GapPlan(BaseModel):
+    """The gap planner's answer to a follow-up request: only new research, never the original questions again."""
+
+    sub_questions: list[SubQuestion] = Field(description="At most 3 NEW sub-questions that close the gaps")
+    sections_to_change: list[str] = Field(default_factory=list,
+                                          description="Headings of existing report sections to change")
+    new_sections: list[str] = Field(default_factory=list, description="Headings of sections to add")
+
+
+class FollowupDecision(BaseModel):
+    """How a person answers a gap plan: approve runs it as shown; there are no revise rounds (ADR-009)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["approve", "reject"]
 
 
 class EvidenceItem(BaseModel):

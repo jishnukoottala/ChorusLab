@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from sqlalchemy.pool import ConnectionPoolEntry
 
 from research_team.core.context import TraceEvent
-from research_team.persistence.models import RunEventRecord, RunRecord, UserRecord
+from research_team.persistence.models import ReportVersionRecord, RunEventRecord, RunRecord, UserRecord
 
 ACTIVE_STATUSES = ("pending", "running")
 
@@ -157,6 +157,24 @@ class RunRepository:
                 update(RunRecord).where(RunRecord.id == run_id, RunRecord.status == expected)
                 .values(**fields, updated_at=datetime.now(UTC)))
             return bool(getattr(result, "rowcount", 0))
+
+    async def add_version(self, version: ReportVersionRecord) -> ReportVersionRecord:
+        """Save a report version. The caller numbers it (one run writes at a time; the unique key is the backstop)."""
+        async with self._sessions.begin() as session:
+            session.add(version)
+        return version
+
+    async def versions(self, run_id: str) -> Sequence[ReportVersionRecord]:
+        """A run's report versions, oldest first."""
+        async with self._sessions() as session:
+            rows = await session.scalars(select(ReportVersionRecord).where(ReportVersionRecord.run_id == run_id)
+                                         .order_by(ReportVersionRecord.version))
+            return rows.all()
+
+    async def get_version(self, run_id: str, version: int) -> ReportVersionRecord | None:
+        async with self._sessions() as session:
+            return await session.scalar(select(ReportVersionRecord).where(
+                ReportVersionRecord.run_id == run_id, ReportVersionRecord.version == version))
 
     async def max_seq(self, run_id: str) -> int:
         async with self._sessions() as session:

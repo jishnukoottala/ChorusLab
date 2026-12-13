@@ -9,15 +9,18 @@ from collections.abc import AsyncIterator
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
-from research_team.agents.schemas import PlanDecision
+from research_team.agents.schemas import FollowupDecision, PlanDecision
 from research_team.api.schemas import (
     CreateRunIn,
+    FollowupIn,
+    FollowupOut,
     LimitsIn,
     PlanDecisionIn,
     PlanReviewOut,
     RunDetailOut,
     RunListOut,
     RunOut,
+    VersionOut,
 )
 from research_team.api.security import Caller, limit_run_creation, require_token, screened
 from research_team.container import Container
@@ -93,8 +96,12 @@ async def owned_run(
 @router.get("/{run_id}", response_model=RunDetailOut)
 async def get_run(run: RunRecord = Depends(owned_run), c: Container = Depends(container)) -> RunDetailOut:
     run = await c.service.expire_if_overdue(run)
+    now = c.service.clock()
     review = await c.service.plan_review(run)
-    return RunDetailOut.of(run, PlanReviewOut.of(review, run, c.estimator, c.service.clock()) if review else None)
+    followup = await c.service.followup_state(run)
+    versions = [VersionOut.of(v) for v in await c.repository.versions(run.id)]
+    return RunDetailOut.of(run, PlanReviewOut.of(review, run, c.estimator, now) if review else None,
+                           FollowupOut.of(followup, run, c.estimator, now) if followup else None, versions)
 
 
 @router.get("/{run_id}/report.md", response_class=PlainTextResponse)
@@ -105,13 +112,44 @@ async def download_report(run: RunRecord = Depends(owned_run)) -> PlainTextRespo
         "Content-Disposition": f'attachment; filename="research-report-{run.id[:8]}.md"'})
 
 
+@router.get("/{run_id}/versions/{version}/report.md", response_class=PlainTextResponse)
+async def download_version(
+    version: int, run: RunRecord = Depends(owned_run), c: Container = Depends(container)
+) -> PlainTextResponse:
+    """An earlier (or the latest) report version (ADR-009); owner-scoped like every run route."""
+    record = await c.repository.get_version(run.id, version)
+    if record is None:
+        return PlainTextResponse("No such report version.", status_code=404)
+    return PlainTextResponse(record.report_markdown, media_type="text/markdown; charset=utf-8", headers={
+        "Content-Disposition": f'attachment; filename="research-report-{run.id[:8]}-v{version}.md"'})
+
+
+@router.post("/{run_id}/followup", status_code=status.HTTP_202_ACCEPTED)
+async def request_followup(
+    run_id: str, body: FollowupIn, request: Request,
+    run: RunRecord = Depends(owned_run), c: Container = Depends(container),
+) -> dict[str, str]:
+    """"Not what I needed" (ADR-009): the request is screened first (a refusal is a 422 and uses no round), then the
+    gap planner runs and the run pauses with the gap plan and its estimate, before any search."""
+    screened_request = screened(request, run.owner, lambda: c.gate.screen_followup(body.to_request()))
+    await c.service.request_followup(run_id, screened_request)
+    return {"status": "accepted"}
+
+
 @router.post("/{run_id}/approve", status_code=status.HTTP_202_ACCEPTED)
 async def decide_plan(
     run_id: str, body: PlanDecisionIn, request: Request,
     run: RunRecord = Depends(owned_run), c: Container = Depends(container),
 ) -> dict[str, str]:
     """Approve, reject, or revise a paused plan (ADR-008). Every person-written string is screened by the input gate
-    before any model sees it; a refusal is a 422 and uses up no planner round."""
+    before any model sees it; a refusal is a 422 and uses up no planner round. A gap plan from a follow-up request
+    (ADR-009) takes approve or reject only."""
+    if await c.service.awaiting_followup(run):
+        if body.action == "revise":
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                                "a follow-up plan has no revise rounds: approve it, or reject it and ask again")
+        await c.service.answer_followup(run_id, FollowupDecision(action=body.action))
+        return {"status": "accepted"}
     edits, note = body.edits, (body.feedback or "").strip()
     if edits is not None and len(edits.sub_questions) > c.settings.max_sub_questions:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,

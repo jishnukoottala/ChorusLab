@@ -30,6 +30,7 @@ class FetchedPage:
     injection_flags: tuple[str, ...]
     truncated: bool
     injection_snippets: tuple[str, ...] = ()  # the text around each match, for the trace
+    published: str | None = None  # the page's own date from its metadata, as trafilatura gives it (unchecked)
 
 
 class PageFetcher(Protocol):
@@ -95,12 +96,14 @@ class HttpPageFetcher:
 
     def _extract(self, url: str, body: bytes, content_type: str) -> FetchedPage:
         raw = body.decode("utf-8", errors="replace")
+        published: str | None = None
         if content_type == "text/plain":
             text, title = raw, url
         else:
             text = trafilatura.extract(raw, url=url, include_comments=False, include_tables=True) or ""
             metadata = trafilatura.extract_metadata(raw)
             title = (metadata.title if metadata and metadata.title else url)
+            published = str(metadata.date) if metadata and metadata.date else None
         text = clean_text(text)
         if len(text) < MIN_USEFUL_CHARS:
             raise ToolError(self.name, f"no readable content extracted from {url}")
@@ -117,4 +120,5 @@ class HttpPageFetcher:
             injection_flags=tuple(dict.fromkeys(m.name for m in matches)),
             truncated=truncated,
             injection_snippets=tuple(m.snippet for m in matches),
+            published=published,
         )

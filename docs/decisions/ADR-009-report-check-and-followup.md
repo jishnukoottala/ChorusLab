@@ -1,6 +1,6 @@
 # ADR-009: Report check from critic verdicts and code, intent-steered output, bounded follow-up rounds
 
-- **Status:** Accepted on 2026-12-13 (owner: "go", all six questions in `docs/plans/report-trust-and-intent.md` section 10 resolved to the recommendations). Part A (follow-up rounds, T-77 to T-81) built 2026-12-13; parts B and C not yet.
+- **Status:** Accepted on 2026-12-13 (owner: "go", all six questions in `docs/plans/report-trust-and-intent.md` section 10 resolved to the recommendations). Part A (follow-up rounds, T-77 to T-81) built 2026-12-13. Part B (report check, T-82 to T-86) built and tested offline 2026-12-13; its calibration (T-87) waits on owner labels. Part C not yet.
 - **Date:** 2026-12-12
 - **Deciders:** Jishnu (owner), with the engineering assistant
 - **Requirements:** FR-16, FR-18, FR-19, FR-20, BR-04, BR-05, BR-06, BR-07, BR-08, NFR-01, NFR-05
@@ -65,6 +65,12 @@ Known limits of part A as built: a follow-up's spend on a run created more than 
 ceiling only while the round is in flight (at its allowance), not after it ends, because finished runs are counted by creation
 time; it is bounded by `FOLLOWUP_MAX_ROUNDS` x `FOLLOWUP_MAX_COST_USD`. The round's critic re-checks every claim, not only the
 new ones. A rejected, cancelled or expired gap plan leaves the run's raised cost limit in place (nothing more is spent).
+
+Part B as built: the check runs in node `verify` between the critic and `finalize`, on the first round and on every follow-up
+round. The code rule is the floor; the AI call (`VERIFIER_ROUTE`, default `anthropic:claude-haiku-5-5,gemini:gemini-3.1-flash-lite`,
+cheap tier, no page text) can only lower a question's status. If it calls every section with claims off-target, nothing is moved,
+because that verdict is more likely wrong than the whole report. Intent is not yet sent to the call (part C). A run pinned to one
+provider makes the call on that provider, so it is then the writer's vendor too. Its cost per run has not been measured live.
 
 ## Validation and when to revisit
 

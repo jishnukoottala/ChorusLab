@@ -111,6 +111,9 @@ class Settings(BaseSettings):
     # Who writes and revises the research plan, in the same form. Planning is a short structured task, so it uses
     # the newest cheap model of each provider (model lists checked 2026-12-10). Blank = the normal order.
     planner_route: str = "openai:gpt-6-luna,anthropic:claude-haiku-5-5,gemini:gemini-3.1-flash-lite"
+    # Who makes the report check's one relevance call (ADR-009 part B), in the same form. Cheap tier, and not the
+    # writer's vendor (the writer uses LLM_PROVIDER_ORDER, OpenAI first). Blank = the normal order.
+    verifier_route: str = "anthropic:claude-haiku-5-5,gemini:gemini-3.1-flash-lite"
     llm_timeout_seconds: float = 60.0
     llm_max_retries: int = 2
     llm_requests_per_minute: int = 60  # per provider
@@ -122,6 +125,8 @@ class Settings(BaseSettings):
     cost_profile_file: Path = REPO_ROOT / "config" / "cost_profile.yaml"
     # What the input gate refuses (ADR-006). A broken file stops the server at startup.
     content_policy_file: Path = REPO_ROOT / "config" / "content_policy.yaml"
+    # Source types and ratings for the report check (ADR-009 part B). A broken file stops the server at startup.
+    source_quality_file: Path = REPO_ROOT / "config" / "source_quality.yaml"
 
     # --- Tools (NFR-03, NFR-06) ---
     tavily_api_key: SecretStr | None = None
@@ -180,7 +185,7 @@ class Settings(BaseSettings):
         """`KEY=` in .env means 'not configured', not 'configured with an empty key'."""
         return None if isinstance(value, str) and not value.strip() else value
 
-    @field_validator("critic_route", "planner_route")
+    @field_validator("critic_route", "planner_route", "verifier_route")
     @classmethod
     def _valid_route(cls, value: str, info: ValidationInfo) -> str:
         for step in parse_route(value):

@@ -15,6 +15,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 
+from research_team.agents.assessment import JudgeInfo
 from research_team.agents.deps import AgentConfig, AgentDeps, Source
 from research_team.agents.report import render_report
 from research_team.agents.schemas import ClaimVerdict, DraftReport, FollowupDecision, FollowupRequest, PlanDecision
@@ -25,6 +26,7 @@ from research_team.core.domains import DomainPolicy
 from research_team.core.errors import BudgetExceededError, ResearchTeamError, RunCancelledError
 from research_team.core.spend import DAILY_WINDOW, MONTHLY_WINDOW, SpendCeilings, SpendStatus, SpendWindow
 from research_team.events import BusEmitter, RunEventBus
+from research_team.graph.builder import code_check
 from research_team.llm.base import AllProvidersFailedError
 from research_team.observability.tracing import Tracer
 from research_team.persistence.models import ReportVersionRecord, RunRecord
@@ -528,8 +530,13 @@ class RunService:
             return {"plan": values.get("plan")}
         sources = {sid: Source.model_validate(s) for sid, s in values.get("sources", {}).items()}
         verdicts = {v["claim_id"]: ClaimVerdict.model_validate(v) for v in values.get("verdicts", [])}
-        rendered = render_report(DraftReport.model_validate(values["draft"]), verdicts, sources, self.clock().date())
-        values.update(report_markdown=rendered.markdown, citations=rendered.citation_numbers)
+        # The report check's code part still applies to a kept draft; the AI call is not made for it.
+        assessment = code_check(values, self._agent_config.source_quality, self.clock().date()).model_copy(
+            update={"judge": JudgeInfo(skipped_reason="the run stopped before the AI relevance check")})
+        rendered = render_report(DraftReport.model_validate(values["draft"]), verdicts, sources, self.clock().date(),
+                                 assessment=assessment)
+        values.update(report_markdown=rendered.markdown, citations=rendered.citation_numbers,
+                      assessment=assessment.model_dump())
         return {"plan": values.get("plan"), **self._report_fields(values)}
 
     async def _save_version(self, run_id: str, mode: str, fields: dict[str, Any], cost_usd: float) -> dict[str, Any]:
@@ -571,7 +578,8 @@ class RunService:
         return {
             "report_markdown": state.get("report_markdown"),
             "result": {"sources": sources, "verdicts": state.get("verdicts", []),
-                       "revisions": state.get("revisions", 0), "draft": state.get("draft")},
+                       "revisions": state.get("revisions", 0), "draft": state.get("draft"),
+                       "assessment": state.get("assessment")},
         }
 
 

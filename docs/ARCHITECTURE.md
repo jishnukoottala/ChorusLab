@@ -94,6 +94,11 @@ sequenceDiagram
    round raises the run's limits by its own allowance (`FOLLOWUP_MAX_COST_USD`, at most
    `FOLLOWUP_MAX_ROUNDS` approved rounds). Every report is saved in `report_versions`; `runs.report_markdown`
    and `runs.result` hold the latest, and a follow-up version lists its new claim ids.
+   Report check (ADR-009 part B): node `verify` runs after the critic's last verdict on every round and
+   stores `result.assessment` (`agents/assessment.py`: claim to question mapping, a status per question by a
+   code rule, verdict codes and claim flags, source type, rating and date from `source_quality.py`). One
+   cheap AI call (`agents/relevance.py`, `VERIFIER_ROUTE`, no page text) can only lower a status and can move
+   off-target sections to an appendix; if it fails the report is published with the code check alone.
 4. **Events.** Every step emits a `TraceEvent` through the `RunContext`. `events.py` stores it with
    a per-run sequence number and fans it out to live subscribers. The SSE route replays stored
    events after `Last-Event-ID`, then streams live ones, so a reconnecting client misses nothing.

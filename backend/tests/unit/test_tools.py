@@ -77,6 +77,16 @@ async def test_fetch_extracts_readable_text_and_truncates() -> None:
 
 
 @respx.mock
+async def test_fetch_keeps_the_page_date_from_its_metadata() -> None:
+    dated = ARTICLE.replace("<title>", '<meta property="article:published_time" content="2025-03-04T10:00:00Z">'
+                            "<title>")
+    respx.get(f"{PUBLIC}/d").mock(return_value=httpx.Response(200, text=dated, headers={"content-type": "text/html"}))
+    async with httpx.AsyncClient() as client:
+        page = await fetcher(client).fetch(f"{PUBLIC}/d")
+    assert page.published == "2025-03-04"
+
+
+@respx.mock
 async def test_fetch_blocks_redirect_to_metadata_service() -> None:
     respx.get(f"{PUBLIC}/r").mock(return_value=httpx.Response(
         302, headers={"location": "http://169.254.169.254/latest/meta-data"}))

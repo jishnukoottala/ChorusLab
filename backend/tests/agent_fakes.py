@@ -14,9 +14,12 @@ from research_team.agents.schemas import (
     DraftReport,
     EvidenceItem,
     GapPlan,
+    QuestionAnswered,
+    RelevanceJudgment,
     ReportSection,
     ResearchNotes,
     ResearchPlan,
+    SectionRelevance,
     SubQuestion,
 )
 from research_team.core.context import RunContext
@@ -85,6 +88,18 @@ def revise_for_followup_like_a_writer(message: str) -> str:
     if new_claims:
         sections.append(ReportSection(heading="Follow-up", claims=new_claims))
     return DraftReport(title=previous.title, sections=sections).model_dump_json()
+
+
+def check_like_a_verifier(message: str, off_target: tuple[str, ...] = (), answers: str = "yes") -> str:
+    """A report checker that calls every section core (or off-target, by section id) and every question answered."""
+    sections = re.findall(r"^(s\d+): ", _section(message, "<report>", "</report>"), re.M)
+    questions = re.findall(r"^(\w+): ", _section(message, "<questions>", "</questions>"), re.M)
+    return RelevanceJudgment(
+        sections=[SectionRelevance(id=sid, relevance="off_target" if sid in off_target else "core", reason="r")
+                  for sid in sections],
+        questions=[QuestionAnswered(id=qid, answers=answers, reason="judged")  # type: ignore[arg-type]
+                   for qid in questions],
+    ).model_dump_json()
 
 
 class FakeSearch:
@@ -170,6 +185,8 @@ def research_llm(
                         for i, cid in enumerate(CLAIM_RE.findall(message))]
             followups = ["more evidence"] if last["label"] == "insufficient_evidence" else []
             return CriticAssessment(verdicts=verdicts, followup_queries=followups).model_dump_json()
+        if request.purpose == "verifier.relevance":
+            return check_like_a_verifier(message)
         if request.purpose == "single_agent.step":
             searched = "Searches used: 0" not in message
             return AgentStep(thought="t", action="finish" if searched else "search",

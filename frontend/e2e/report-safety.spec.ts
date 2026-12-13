@@ -41,7 +41,7 @@ async function openReportWith(page: Page, markdown: string) {
     await route.fulfill({ contentType: "application/json", body: JSON.stringify({ ...body, report_markdown: markdown }) });
   });
   await page.reload();
-  await expect(page.getByRole("region", { name: "Report" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Report", exact: true })).toBeVisible();
 }
 
 test.describe("a hostile report", () => {
@@ -49,7 +49,7 @@ test.describe("a hostile report", () => {
     await watchForCspViolations(page);
     await signedIn(page);
     await openReportWith(page, HOSTILE_REPORT);
-    const report = page.getByRole("region", { name: "Report" });
+    const report = page.getByRole("region", { name: "Report", exact: true });
 
     for (const dangerous of ["script", "iframe", "style", "object", "embed", "form", "[onerror]", "[onclick]", "[style]"]) {
       expect(await report.locator(dangerous).count(), `<${dangerous}> must not be rendered`).toBe(0);
@@ -66,7 +66,7 @@ test.describe("a hostile report", () => {
   }) => {
     await signedIn(page);
     await openReportWith(page, HOSTILE_REPORT);
-    const report = page.getByRole("region", { name: "Report" });
+    const report = page.getByRole("region", { name: "Report", exact: true });
     const links = report.locator("article a");
 
     // Every remaining link goes to http(s). (Not even an empty href: that would reload our own page.)

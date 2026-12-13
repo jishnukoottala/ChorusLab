@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from research_team.agents.deps import AgentDeps, Source
 from research_team.agents.prompts import load_prompt
-from research_team.agents.schemas import ClaimVerdict, CriticAssessment, DraftReport
+from research_team.agents.schemas import ClaimVerdict, CriticAssessment, CriticVerdict, DraftReport, VerdictCode
 from research_team.agents.verification import GroundingResult, ground_claim
 from research_team.core.context import TraceEvent
 from research_team.llm.types import LLMRequest, Message, ModelTier
@@ -31,11 +31,25 @@ def grounding_verdicts(draft: DraftReport, sources: dict[str, Source]) -> dict[s
     return {c.id: ground_claim(c.id, c.quote, c.citations, texts) for c in draft.all_claims()}
 
 
+def _grounding_code(grounding: GroundingResult) -> VerdictCode:
+    return grounding.code or "quote_not_found"
+
+
+def with_code(verdict: CriticVerdict) -> ClaimVerdict:
+    """The cause of a model verdict, in code (ADR-009 part B): the model never writes `code`."""
+    code: VerdictCode | None = None
+    if verdict.verdict == "unsupported":
+        code = "not_supported"
+    elif verdict.verdict == "insufficient_evidence":
+        code = "insufficient_evidence"
+    return ClaimVerdict(claim_id=verdict.claim_id, verdict=verdict.verdict, reason=verdict.reason, code=code)
+
+
 async def critique(deps: AgentDeps, draft: DraftReport, sources: dict[str, Source]) -> CriticResult:
     claims = draft.all_claims()
     grounding = grounding_verdicts(draft, sources)
     verdicts: dict[str, ClaimVerdict] = {
-        cid: ClaimVerdict(claim_id=cid, verdict="unsupported", reason=g.reason)
+        cid: ClaimVerdict(claim_id=cid, verdict="unsupported", reason=g.reason, code=_grounding_code(g))
         for cid, g in grounding.items() if not g.grounded
     }
     to_check = [c for c in claims if grounding[c.id].grounded]
@@ -57,11 +71,11 @@ async def critique(deps: AgentDeps, draft: DraftReport, sources: dict[str, Sourc
         )
         assessment, _ = await deps.gateway.structured(request, CriticAssessment, deps.ctx)
         checked_ids = {c.id for c in to_check}
-        verdicts.update({v.claim_id: v for v in assessment.verdicts if v.claim_id in checked_ids})
+        verdicts.update({v.claim_id: with_code(v) for v in assessment.verdicts if v.claim_id in checked_ids})
         followups = [q.strip() for q in assessment.followup_queries if q.strip()][:MAX_FOLLOWUP_QUERIES]
     for claim in claims:  # conservative default when the model skipped a claim
         verdicts.setdefault(claim.id, ClaimVerdict(
-            claim_id=claim.id, verdict="unsupported", reason="critic returned no verdict"))
+            claim_id=claim.id, verdict="unsupported", reason="critic returned no verdict", code="not_supported"))
 
     result = CriticResult(
         verdicts=[verdicts[c.id] for c in claims],

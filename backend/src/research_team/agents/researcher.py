@@ -11,6 +11,7 @@ from research_team.agents.verification import ground_claim
 from research_team.core.context import TraceEvent
 from research_team.core.errors import ToolError
 from research_team.llm.types import LLMRequest, Message, ModelTier
+from research_team.source_quality import parse_page_date
 from research_team.tools.fetch import FetchedPage
 from research_team.tools.sanitize import wrap_untrusted, wrap_user_input
 from research_team.tools.search import SearchResult
@@ -62,7 +63,7 @@ async def gather_sources(deps: AgentDeps, sub_question: SubQuestion, agent: str 
             await exclude_flagged_page(deps, page, sub_question, agent)
     return [
         Source(id=source_id_for(page.url), url=page.url, title=page.title, text=page.text,
-               sub_question_id=sub_question.id)
+               sub_question_id=sub_question.id, published=parse_page_date(page.published, deps.ctx.today))
         for page in pages if not page.injection_flags
     ]
 

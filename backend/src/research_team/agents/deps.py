@@ -11,6 +11,7 @@ from research_team.core.context import RunContext
 from research_team.llm.gateway import LLMGateway
 from research_team.llm.types import RouteStep
 from research_team.observability.tracing import Tracer
+from research_team.source_quality import SourceQuality
 from research_team.tools.fetch import PageFetcher
 from research_team.tools.instrument import ToolInstrumentation
 from research_team.tools.search import SearchProvider
@@ -28,6 +29,8 @@ class AgentConfig:
     single_agent_max_searches: int = 4
     critic_route: tuple[RouteStep, ...] = ()  # empty = the normal provider order
     planner_route: tuple[RouteStep, ...] = ()  # empty = the normal provider order
+    verifier_route: tuple[RouteStep, ...] = ()  # the report check's relevance call (ADR-009 part B); empty = normal
+    source_quality: SourceQuality | None = None  # None = the repository's config/source_quality.yaml
 
 
 @dataclass
@@ -52,6 +55,7 @@ class Source(BaseModel):
     # Always empty for a source kept in a run since T-64 (a flagged page is excluded before it becomes a Source).
     # The field stays so runs recorded earlier, and the evaluation records, still load.
     injection_flags: list[str] = []
+    published: str | None = None  # page date (YYYY-MM-DD) from its metadata, checked in code; None = undated (T-84)
 
 
 def source_id_for(url: str) -> str:

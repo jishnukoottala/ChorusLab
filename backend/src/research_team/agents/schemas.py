@@ -91,6 +91,9 @@ class Claim(BaseModel):
     text: str = Field(description="One factual sentence for the report")
     citations: list[str] = Field(description="Source ids supporting the claim")
     quote: str = Field(description="Verbatim supporting quote taken from the evidence")
+    # Which plan questions the claim answers (ADR-009 part B). Checked against the plan in code; a claim with no valid
+    # id falls back to its cited sources' question. The default keeps drafts saved before T-82 loading.
+    answers: list[str] = Field(default_factory=list, description="Ids of the questions this claim answers, e.g. ['q1']")
 
 
 class ReportSection(BaseModel):
@@ -108,16 +111,26 @@ class DraftReport(BaseModel):
 
 
 VerdictLabel = Literal["supported", "unsupported", "insufficient_evidence"]
+# Why a claim is not supported, in machine-readable form (ADR-009 part B, T-83). Set in code, never by a model.
+VerdictCode = Literal["no_citation", "quote_not_found", "not_supported", "insufficient_evidence"]
 
 
-class ClaimVerdict(BaseModel):
+class CriticVerdict(BaseModel):
+    """What the critic model returns for one claim."""
+
     claim_id: str
     verdict: VerdictLabel
     reason: str
 
 
+class ClaimVerdict(CriticVerdict):
+    """A verdict as the run keeps it: the model's answer, or the deterministic check's, plus the cause in code."""
+
+    code: VerdictCode | None = None  # None when supported, and for verdicts saved before T-83
+
+
 class CriticAssessment(BaseModel):
-    verdicts: list[ClaimVerdict]
+    verdicts: list[CriticVerdict]
     followup_queries: list[str] = Field(
         default_factory=list,
         description="Up to 3 web searches that would find evidence for insufficient claims",
@@ -130,3 +143,22 @@ class AgentStep(BaseModel):
     thought: str
     action: Literal["search", "finish"]
     query: str = Field(default="", description="Search query when action == 'search'")
+
+
+class SectionRelevance(BaseModel):
+    id: str = Field(description="Section id as given, e.g. 's1'")
+    relevance: Literal["core", "useful", "off_target"]
+    reason: str = Field(description="One short sentence")
+
+
+class QuestionAnswered(BaseModel):
+    id: str = Field(description="Question id as given, e.g. 'q1'")
+    answers: Literal["yes", "partly", "no"] = Field(description="Do the verified claims answer this question?")
+    reason: str = Field(description="One short sentence")
+
+
+class RelevanceJudgment(BaseModel):
+    """The report check's one model call (ADR-009 part B, T-85): relevance per section, "answers it" per question."""
+
+    sections: list[SectionRelevance]
+    questions: list[QuestionAnswered]

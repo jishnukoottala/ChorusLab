@@ -29,6 +29,7 @@ from research_team.llm.types import parse_route
 from research_team.observability.tracing import Tracer, build_tracer
 from research_team.persistence.repository import RunRepository, create_engine
 from research_team.service import FollowupPolicy, RunService
+from research_team.source_quality import SourceQuality
 from research_team.tools.fetch import HttpPageFetcher, PageFetcher
 from research_team.tools.instrument import ToolInstrumentation
 from research_team.tools.search import SearchProvider, SearchResult, TavilySearch
@@ -101,6 +102,7 @@ async def open_container(settings: Settings, overrides: ContainerOverrides | Non
     overrides = overrides or ContainerOverrides()
     # First, so that a broken policy fails before any connection is opened.
     content_policy = ContentPolicy.load(settings.content_policy_file)
+    source_quality = SourceQuality.load(settings.source_quality_file)
     async with AsyncExitStack() as stack:
         tracer = overrides.tracer or build_tracer(
             settings.langfuse_public_key.get_secret_value() if settings.langfuse_public_key else None,
@@ -138,6 +140,8 @@ async def open_container(settings: Settings, overrides: ContainerOverrides | Non
             plan_max_rounds=settings.plan_max_rounds,
             critic_route=parse_route(settings.critic_route),
             planner_route=parse_route(settings.planner_route),
+            verifier_route=parse_route(settings.verifier_route),
+            source_quality=source_quality,
         )
 
         def deps_factory(ctx: RunContext, config: AgentConfig) -> AgentDeps:

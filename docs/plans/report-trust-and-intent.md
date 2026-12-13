@@ -1,6 +1,6 @@
 # Plan: report trust, intent and the "not what I needed" loop
 
-**Status: approved by the owner 2026-12-13 ("go": all six questions in section 10 resolved to the recommendations). Not built yet.** Backlog rows are T-77 to T-94 in
+**Status: approved by the owner 2026-12-13 ("go": all six questions in section 10 resolved to the recommendations). Part A built 2026-12-13; part B built and tested offline 2026-12-13 (T-87 calibration waits on owner labels); part C not built.** Backlog rows are T-77 to T-94 in
 `docs/PROGRESS.md` section 5. Decision record: ADR-009. Requirements: FR-18, FR-19, FR-20 (new), FR-16 (promoted),
 BR-07, BR-08 (new).
 

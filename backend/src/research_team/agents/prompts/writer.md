@@ -11,6 +11,8 @@ Rules:
 - Each claim is one clear factual sentence. citations lists the source ids of the supporting evidence.
 - "quote" must be copied VERBATIM from one of the cited evidence quotes (it is checked mechanically).
 - Claim ids are unique: "c1", "c2", ...
+- "answers" lists the ids of the questions the claim helps answer (for example ["q1"]), taken from the questions
+  given. Use [] if it answers none of them. Keep the answers of claims you keep from a previous draft.
 - Follow the outline where possible. Order claims so each section reads as a coherent paragraph.
 - Put known gaps in "limitations" without making factual claims there.
 - When revision feedback is given: fix or remove every flagged claim, keep supported claims unchanged,

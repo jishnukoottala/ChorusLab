@@ -7,6 +7,7 @@ import { emptyOnAllowedSites, isMilestone, isTerminal, sumUsage } from "@/lib/fo
 import { useRunEvents } from "@/lib/use-run-events";
 import { usePolling } from "@/lib/use-polling";
 import { ClaimVerification } from "./claim-verification";
+import { EvidencePanel } from "./evidence-panel";
 import { FollowupForm } from "./followup-form";
 import { FollowupReview } from "./followup-review";
 import { PlanReview } from "./plan-review";
@@ -124,6 +125,7 @@ export function RunView({ runId }: { runId: string }) {
               <ErrorMessage>{run.error}</ErrorMessage>
             </Card>
           )}
+          {run.report_markdown && run.result?.assessment && <EvidencePanel result={run.result} />}
           {run.report_markdown && (
             <ReportVersions
               runId={run.id}

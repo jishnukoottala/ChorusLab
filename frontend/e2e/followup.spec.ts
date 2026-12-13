@@ -44,7 +44,7 @@ test("ask for what is missing, see the gap plan and its cost, approve, and get v
   await expect(gap.getByText("Searches: gap what does it cost")).toBeVisible();
   await expect(gap.getByText(/This follow-up's own limit is \$0\.15\./)).toBeVisible();
   await expect(page.getByText("Waiting for you to approve the follow-up plan")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Report" })).toBeVisible(); // the report stays readable meanwhile
+  await expect(page.getByRole("region", { name: "Report", exact: true })).toBeVisible(); // the report stays readable meanwhile
   await expectNoViolations(page); // the gap plan card
 
   await gap.getByRole("button", { name: "Approve and research" }).click();

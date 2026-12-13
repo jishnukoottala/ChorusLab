@@ -194,5 +194,10 @@ same topic: multi $0.177 versus $0.118 and single $0.067 versus $0.044 with Open
    real; repetitions measure it.
 5. Costs depend on `config/pricing.yaml`, maintained by hand.
 6. Runs are sequential (so latency is not distorted), so a full run takes tens of minutes.
-7. Citation accuracy is claim-level. It does not measure whether the report is *complete* or well
+7. The report check (ADR-009 part B) is not calibrated (T-87, waiting on the owner). Its AI part (question
+   "answers it" and section relevance) needs about 60 question-status and 40 section-relevance labels by a
+   person on the 12 golden topics, from reports made by an evaluation run with the check in place (that run
+   costs money and was held on 2026-12-13). Bar: status agreement at least 0.8 and `off_target` precision at
+   least 0.9. Until then the UI says "checked by AI" and shows no score (T-88).
+8. Citation accuracy is claim-level. It does not measure whether the report is *complete* or well
    written, only whether what it states is supported.

@@ -24,7 +24,7 @@ PLANNER_MAX_OUTPUT_TOKENS = 1_500
 
 
 async def create_plan(
-    deps: AgentDeps, topic: str, intent: str | None = None, audience: str | None = None
+    deps: AgentDeps, topic: str, intent: str | None = None, audience: str | None = None, note: str | None = None
 ) -> ResearchPlan:
     """The intent steers the questions through a guidance line and fixes the outline's lead and tail sections in code
     (ADR-009 part C)."""
@@ -33,7 +33,7 @@ async def create_plan(
         tier=ModelTier.STRONG,
         system=load_prompt("planner", today=deps.ctx.today, MAX_SUB_QUESTIONS=deps.config.max_sub_questions),
         messages=(Message("user", "\n\n".join(filter(None, [
-            f"Research topic:\n{wrap_user_input('topic', topic)}", planner_brief(intent, audience)]))),),
+            f"Research topic:\n{wrap_user_input('topic', topic)}", planner_brief(intent, audience, note)]))),),
         response_schema=ResearchPlan,
         max_output_tokens=PLANNER_MAX_OUTPUT_TOKENS,
         route=deps.config.planner_route,
@@ -109,7 +109,7 @@ def _revision_message(
 
 async def revise_plan(
     deps: AgentDeps, topic: str, current: ResearchPlan, edits: ResearchPlan | None, feedback: str | None,
-    intent: str | None = None, audience: str | None = None,
+    intent: str | None = None, audience: str | None = None, note: str | None = None,
 ) -> tuple[ResearchPlan, PlanChanges]:
     """One planner round: the person's edits and note go back to the planner, and code makes sure the person wins."""
     request = LLMRequest(
@@ -117,7 +117,7 @@ async def revise_plan(
         tier=ModelTier.STRONG,
         system=load_prompt("planner_revise", today=deps.ctx.today, MAX_SUB_QUESTIONS=deps.config.max_sub_questions),
         messages=(Message("user", _revision_message(topic, current, edits, feedback,
-                                                    planner_brief(intent, audience))),),
+                                                    planner_brief(intent, audience, note))),),
         response_schema=ResearchPlan,
         max_output_tokens=PLANNER_MAX_OUTPUT_TOKENS,
         route=deps.config.planner_route,

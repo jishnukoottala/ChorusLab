@@ -8,6 +8,7 @@ from datetime import date
 
 from research_team.agents.assessment import Assessment, coverage_text, mix_text
 from research_team.agents.deps import Source
+from research_team.agents.intent import profile
 from research_team.agents.prompts import format_date
 from research_team.agents.schemas import ClaimVerdict, DraftReport, ReportSection
 
@@ -35,11 +36,14 @@ class RenderedReport:
 
 def render_report(
     draft: DraftReport, verdicts: dict[str, ClaimVerdict], sources: dict[str, Source], published: date,
-    assessment: Assessment | None = None,
+    assessment: Assessment | None = None, intent: str | None = None,
 ) -> RenderedReport:
     """`published` is the server's date when the report is rendered: a reader of a saved or downloaded report can
     tell how current "latest" in it was. With an `assessment` (the report check, ADR-009 part B), off-target sections
-    move to an appendix at the end and a "Report check" section is added."""
+    move to an appendix at the end and a "Report check" section is added. The intent's own sections (its lead and
+    tail, for example "Key messages" or "Options") are rendered one claim per bullet, so they can be scanned."""
+    p = profile(intent)
+    listed = {h.casefold() for h in p.lead + p.tail}
     numbers: dict[str, int] = {}
     lines = [f"# {_escape(draft.title)}", "", f"_Published {format_date(published)}_", ""]
     flagged: list[tuple[str, str]] = []
@@ -61,7 +65,12 @@ def render_report(
             if not ok:
                 flagged.append((claim.text, verdict.reason if verdict else "not verified"))
             sentences.append(f"{_escape(claim.text)}{''.join(cites)}{marker}")
-        return [f"{level} {_escape(section.heading)}", "", " ".join(sentences), ""]
+        heading = [f"{level} {_escape(section.heading)}", ""]
+        if p.bullets or section.heading.strip().casefold() in listed:
+            return [*heading, *(f"- {s}" for s in sentences), ""]
+        size = p.paragraph or len(sentences) or 1
+        paragraphs = [" ".join(sentences[i:i + size]) for i in range(0, len(sentences), size)]
+        return [*heading, *(line for text in paragraphs for line in (text, ""))]
 
     moved = assessment.moved_sections() if assessment else set()
     for index, section in enumerate(draft.sections):

@@ -53,6 +53,7 @@ async def create_run(
     s, req = c.settings, body.limits or LimitsIn()
     topic = screened(request, caller.owner, lambda: c.gate.screen_topic(body.topic))  # before any run exists (ADR-006)
     audience = screened(request, caller.owner, lambda: c.gate.screen_audience(body.audience))
+    writer_note = screened(request, caller.owner, lambda: c.gate.screen_writer_note(body.writer_note))
     if body.llm_provider is not None and body.llm_provider not in c.gateway.provider_names:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -71,7 +72,7 @@ async def create_run(
         topic=topic, mode=body.mode, require_plan_approval=body.require_plan_approval,
         limits=limits, owner=caller.owner, user_id=caller.user_id, login=caller.login, llm_provider=body.llm_provider,
         allow_domains=tuple(body.allow_domains), block_domains=tuple(body.block_domains),
-        intent=body.intent, audience=audience,
+        intent=body.intent, audience=audience, writer_note=writer_note,
     ))
     return RunOut.of(run)
 

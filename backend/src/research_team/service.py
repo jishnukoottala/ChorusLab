@@ -71,6 +71,7 @@ class RunRequest:
     login: str | None = None  # their display login, stored on their users row
     intent: str = "general"  # ADR-009 part C: fixed for the run's life
     audience: str | None = None  # screened by the input gate
+    writer_note: str | None = None  # the person's note to the report writer, screened by the input gate
 
 @dataclass(frozen=True)
 class FollowupPolicy:
@@ -173,10 +174,11 @@ class RunService:
                 allow_domains=list(request.allow_domains), block_domains=list(request.block_domains),
                 owner=request.owner, user_id=request.user_id, require_plan_approval=request.require_plan_approval,
                 limits=asdict(request.limits), steps=0, tokens_in=0, tokens_out=0, cost_usd=0.0,
-                intent=request.intent, audience=request.audience,
+                intent=request.intent, audience=request.audience, writer_note=request.writer_note,
             )
             await self._repo.create(run)
             self._spawn(run.id, {"topic": request.topic, "intent": request.intent, "audience": request.audience,
+                                 "writer_note": request.writer_note,
                                  "max_revisions": request.limits.max_revisions,
                                  "plan_max_rounds": self._agent_config.plan_max_rounds})
         return run
@@ -448,7 +450,8 @@ class RunService:
             with self._tracer.run_scope(run_id, run.mode), \
                     self._tracer.observe("research_run", as_type="chain", input={"topic": run.topic}):
                 if run.mode == "single":
-                    status, fields = await self._run_single(deps, run.topic, writer_brief(run.intent, run.audience))
+                    status, fields = await self._run_single(deps, run.topic, run.intent, run.audience,
+                                                            run.writer_note)
                 else:
                     status, fields = await self._run_graph(deps, run_id, payload, limits, in_followup)
         except BudgetExceededError as exc:
@@ -517,9 +520,11 @@ class RunService:
             return "cancelled", {"plan": state.get("plan"), "error": "plan rejected by user"}
         return state["outcome"], {"plan": state.get("plan"), **self._report_fields(state)}
 
-    async def _run_single(self, deps: AgentDeps, topic: str, brief: str) -> tuple[str, dict[str, Any]]:
-        draft, sources, verdicts = await run_single_agent(deps, topic, brief or None)
-        rendered = render_report(draft, verdicts, sources, deps.ctx.today)
+    async def _run_single(
+        self, deps: AgentDeps, topic: str, intent: str, audience: str | None, note: str | None = None
+    ) -> tuple[str, dict[str, Any]]:
+        draft, sources, verdicts = await run_single_agent(deps, topic, writer_brief(intent, audience, note) or None)
+        rendered = render_report(draft, verdicts, sources, deps.ctx.today, intent=intent)
         state = {"draft": draft.model_dump(), "verdicts": [v.model_dump() for v in verdicts.values()],
                  "sources": {sid: s.model_dump() for sid, s in sources.items()},
                  "citations": rendered.citation_numbers, "report_markdown": rendered.markdown, "revisions": 0}
@@ -539,7 +544,7 @@ class RunService:
         assessment = code_check(values, self._agent_config.source_quality, self.clock().date()).model_copy(
             update={"judge": JudgeInfo(skipped_reason="the run stopped before the AI relevance check")})
         rendered = render_report(DraftReport.model_validate(values["draft"]), verdicts, sources, self.clock().date(),
-                                 assessment=assessment)
+                                 assessment=assessment, intent=values.get("intent"))
         values.update(report_markdown=rendered.markdown, citations=rendered.citation_numbers,
                       assessment=assessment.model_dump())
         return {"plan": values.get("plan"), **self._report_fields(values)}

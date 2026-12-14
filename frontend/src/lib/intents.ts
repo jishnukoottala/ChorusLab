@@ -10,6 +10,7 @@ export const INTENTS: { value: Intent; label: string; help: string }[] = [
 ];
 
 export const MAX_AUDIENCE_CHARS = 200;
+export const MAX_WRITER_NOTE_CHARS = 500;
 
 export function intentLabel(intent: Intent | undefined): string {
   return INTENTS.find((i) => i.value === intent)?.label ?? "General report";

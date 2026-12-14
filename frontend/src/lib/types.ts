@@ -172,6 +172,7 @@ export interface Run {
   has_report: boolean;
   intent: Intent;
   audience: string | null;
+  writer_note: string | null;
   created_at: string;
   updated_at: string;
   finished_at: string | null;
@@ -261,6 +262,7 @@ export interface CreateRunInput {
   block_domains?: string[];
   intent?: Intent; // omitted = general
   audience?: string;
+  writer_note?: string; // the person's wishes for sections, order or content
 }
 
 export interface TraceEvent {

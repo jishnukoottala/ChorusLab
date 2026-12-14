@@ -54,6 +54,7 @@ class RunRecord(Base):
     # What the report is for and who reads it (ADR-009 part C, FR-19). Stored now; used once intent is built (T-89).
     intent: Mapped[str] = mapped_column(String(24), default="general", server_default="general")
     audience: Mapped[str | None] = mapped_column(Text, nullable=True)
+    writer_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     limits: Mapped[dict[str, Any]] = mapped_column(PortableJSON)
     plan: Mapped[dict[str, Any] | None] = mapped_column(PortableJSON, nullable=True)
     report_markdown: Mapped[str | None] = mapped_column(Text, nullable=True)

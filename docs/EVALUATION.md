@@ -183,6 +183,27 @@ recorded. The circuit breaker opened on OpenAI after 3 failures. Anthropic was t
 same topic: multi $0.177 versus $0.118 and single $0.067 versus $0.044 with OpenAI, and slower (75 s versus
 51 s for multi). Failover therefore cost roughly 1.5 times more (one topic only).
 
+### Fit to purpose: owner spot check (2026-12-14, ADR-009 part C)
+
+The owner chose a spot check over the planned 16-run eval (4 topics x 4 intents, about $3) to save spend. One live run
+per intent on one topic family (heat pumps in cold climates), provider Auto (OpenAI writer, Anthropic critic), each
+report rated in a fresh chat by `claude-sonnet-5-5` with the fit rubric in `agents/prompts/eval_intent_judge.md`
+(fit only, not truth; a different vendor from the writer).
+
+| Intent | Rating (1-5) | Unsourced text | What cost points |
+|---|---|---|---|
+| Presentation | 4 | no | "Key messages" was one dense paragraph; body read like a general report |
+| Data analysis | 4 | no | several figures undated; "Data gaps and caveats" one sentence while the real gaps sat in Limitations |
+| Learning | 3 | no | a dense ten-sentence section; jargon used before it was explained; frost and defrost not covered |
+| Decision brief | 4 | no | Answer conditional rather than a lead finding; Options one paragraph, not one per option; thin Open questions |
+
+Mean 3.75. Every intent got its required sections in order and no report carried unsourced text. n = 1 per intent,
+one topic, one judge: a direction, not a measurement. Changes made from it (2026-12-14): an intent's own sections render
+one claim per bullet (presentation: every section; learning: paragraphs of at most 3 claims), and sharper writer guidance
+(learning defines terms before use; data analysis dates every figure; decision brief one claim per option and per open
+question, Answer leads with the most direct finding). Not re-rated after the change. A conditional Answer is expected:
+the brief may not contain an unsourced recommendation (C-3).
+
 ## 7. Known limitations
 
 1. No human labels. Citation accuracy is a judge's estimate. Labelling about 40 rows of `claims.csv`

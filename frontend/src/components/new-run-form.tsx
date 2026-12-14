@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
 import { parseDomains } from "@/lib/format";
-import { INTENTS, MAX_AUDIENCE_CHARS } from "@/lib/intents";
+import { INTENTS, MAX_AUDIENCE_CHARS, MAX_WRITER_NOTE_CHARS } from "@/lib/intents";
 import { automaticLabel, providerLabel } from "@/lib/providers";
 import type { CreateRunInput, Intent, ProviderName, RunMode } from "@/lib/types";
 import { SiteLists } from "./site-lists";
@@ -24,6 +24,7 @@ export function NewRunForm() {
   const [mode, setMode] = useState<RunMode>("multi");
   const [intent, setIntent] = useState<Intent>("general");
   const [audience, setAudience] = useState("");
+  const [writerNote, setWriterNote] = useState("");
   const [available, setAvailable] = useState<ProviderName[]>([]);
   const [provider, setProvider] = useState<ProviderName | typeof AUTOMATIC>(AUTOMATIC);
   const [maxCost, setMaxCost] = useState("");
@@ -61,6 +62,7 @@ export function NewRunForm() {
     const input: CreateRunInput = { topic: topic.trim(), mode, require_plan_approval: mode === "multi" };
     if (intent !== "general") input.intent = intent;
     if (audience.trim()) input.audience = audience.trim();
+    if (writerNote.trim()) input.writer_note = writerNote.trim();
     if (provider !== AUTOMATIC) input.llm_provider = provider;
     if (maxCost) input.limits = { max_cost_usd: Number(maxCost) };
     if (parseDomains(allowSites).length) input.allow_domains = parseDomains(allowSites);
@@ -138,6 +140,26 @@ export function NewRunForm() {
           />
           <p id="audience-help" className="mt-1 text-xs text-fg-muted">
             The purpose and audience shape the plan and the report, and cannot be changed once the run starts.
+          </p>
+        </div>
+
+        <div>
+          <label htmlFor="writer-note" className="mb-1 block text-sm font-medium">
+            Note to the report writer (optional)
+          </label>
+          <textarea
+            id="writer-note"
+            maxLength={MAX_WRITER_NOTE_CHARS}
+            rows={2}
+            value={writerNote}
+            onChange={(e) => setWriterNote(e.target.value)}
+            placeholder={'e.g. Start with a section called "Costs" and include a short glossary.'}
+            aria-describedby="writer-note-help"
+            className={fieldClass}
+          />
+          <p id="writer-note-help" className="mt-1 text-xs text-fg-muted">
+            Sections, order or content you want. The planner and the writer follow it where the evidence allows; every
+            sentence is still cited. At most {MAX_WRITER_NOTE_CHARS} characters.
           </p>
         </div>
 

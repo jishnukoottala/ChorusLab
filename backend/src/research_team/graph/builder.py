@@ -76,7 +76,8 @@ def agent_node(agent: str) -> Callable[[NodeFn], Callable[..., Awaitable[dict[st
 
 @agent_node("planner")
 async def plan_node(state: ResearchState, deps: AgentDeps) -> dict[str, Any]:
-    plan = await create_plan(deps, state["topic"], state.get("intent"), state.get("audience"))
+    plan = await create_plan(deps, state["topic"], state.get("intent"), state.get("audience"),
+                             state.get("writer_note"))
     await deps.ctx.emit(TraceEvent(type="plan_created", agent="planner", payload={"plan": plan.model_dump()}))
     return {"plan": plan.model_dump(), "revisions": 0}
 
@@ -108,7 +109,7 @@ async def replan_node(state: ResearchState, deps: AgentDeps) -> dict[str, Any]:
     decision = PlanDecision.model_validate(state["plan_decision"])
     current = ResearchPlan.model_validate(state["plan"])
     revised, changes = await revise_plan(deps, state["topic"], current, decision.edits, decision.feedback,
-                                         state.get("intent"), state.get("audience"))
+                                         state.get("intent"), state.get("audience"), state.get("writer_note"))
     rounds = state.get("plan_rounds", 0) + 1
     await deps.ctx.emit(TraceEvent(type="plan_revised", agent="planner", payload={
         "round": rounds, "added": changes.added, "reworded": changes.reworded, "updated": changes.updated,
@@ -208,7 +209,7 @@ async def critic_node(state: ResearchState, deps: AgentDeps) -> dict[str, Any]:
 
 
 def _writer_brief(state: Mapping[str, Any]) -> str:
-    return writer_brief(state.get("intent"), state.get("audience"))
+    return writer_brief(state.get("intent"), state.get("audience"), state.get("writer_note"))
 
 
 def all_questions(state: Mapping[str, Any]) -> list[SubQuestion]:
@@ -238,7 +239,8 @@ async def verify_node(state: ResearchState, deps: AgentDeps) -> dict[str, Any]:
         verdicts = {v["claim_id"]: ClaimVerdict.model_validate(v) for v in state.get("verdicts", [])}
         judgment = await judge_relevance(deps, state["topic"], all_questions(state),
                                          DraftReport.model_validate(state["draft"]), verdicts,
-                                         intent_brief(state.get("intent"), state.get("audience")))
+                                         intent_brief(state.get("intent"), state.get("audience"),
+                                                      state.get("writer_note")))
     except RunCancelledError:
         raise
     except BudgetExceededError:
@@ -261,7 +263,7 @@ async def finalize_node(state: ResearchState, deps: AgentDeps) -> dict[str, Any]
     verdicts = {v["claim_id"]: ClaimVerdict.model_validate(v) for v in state.get("verdicts", [])}
     assessment = Assessment.model_validate(state["assessment"]) if state.get("assessment") else None
     rendered = render_report(DraftReport.model_validate(state["draft"]), verdicts, sources, deps.ctx.today,
-                             assessment=assessment)
+                             assessment=assessment, intent=state.get("intent"))
     outcome = "completed" if rendered.all_supported else "completed_with_warnings"
     return {"report_markdown": rendered.markdown, "citations": rendered.citation_numbers, "outcome": outcome}
 

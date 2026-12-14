@@ -89,5 +89,7 @@ provider makes the call on that provider, so it is then the writer's vendor too.
 - Downloads (`exports/`) are built on request from the latest stored report and result, never by a model; earlier versions
   stay Markdown only. PDF uses fpdf2 with bundled DejaVu Sans (no system packages); the Markdown is escaped before it becomes
   the HTML fpdf2 lays out, so web text cannot add a tag or an image fetch. Spreadsheet cells are always text (no formulas).
-- Known limits: DejaVu has no CJK glyphs (they print blank); exports cover the latest version only; the fit-to-intent
-  eval (4 topics x 4 intents) has not been run.
+- Known limits: DejaVu has no CJK glyphs (they print blank); exports cover the latest version only. Fit to intent was
+  checked by an owner spot check (2026-12-14, one run per intent, mean 3.75 of 5) instead of a 4 x 4 eval.
+- After that check, `render_report` lays out claims per intent (`IntentProfile.bullets`, `paragraph`): an intent's lead
+  and tail sections are always one claim per bullet.

@@ -47,7 +47,7 @@ Refresh "Where the project stands" below whenever a session changes the state (s
 
 | Task | Command |
 |---|---|
-| Backend tests | `cd backend && uv run pytest -q` (814 pass + 4 xfail, about 32 s, no network, no cost) |
+| Backend tests | `cd backend && uv run pytest -q` (818 pass + 4 xfail, about 27 s, no network, no cost) |
 | Backend lint + types | `cd backend && uv run ruff check . && uv run mypy src` (both must be clean) |
 | Frontend checks | `cd frontend && npm run typecheck && npm run lint` |
 | Browser E2E + WCAG scan | `cd frontend && PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` (58 pass, about 4 min) |
@@ -190,7 +190,7 @@ docs/           see "Read in this order"
 **Done and tested offline:** backend (graph, agents, gateway with 3 providers, tools, API, persistence, SSE, resume,
 cancel, plan review, aggregate spend ceilings, ellipsis-stitched quote grounding), frontend (login, dashboard, run page,
 plan review, report, claim verification, live trace, usage meters, provider dropdown, spend ceilings panel), single-agent
-baseline, evaluation harness, ADR-001..009, risk register, architecture and evaluation docs. 814 backend tests (+4 xfail),
+baseline, evaluation harness, ADR-001..009, risk register, architecture and evaluation docs. 818 backend tests (+4 xfail),
 58 browser tests including axe WCAG 2.2 AA scans, a security spec, a hostile-report spec, a follow-up spec and an intent and downloads spec.
 
 **Plan review (ADR-008, T-69 to T-76, built 2026-12-09):** every multi-agent run pauses after planning (API default
@@ -222,8 +222,9 @@ Live spend was held by the owner on 2026-12-13: the relevance call's cost per ru
 `POST /api/runs`, fixed for the run. `agents/intent.py` adds one guidance line to planner, writer and relevance messages and places
 the intent's lead and tail sections around the planner's outline in code; a general run with no audience sends the old prompts.
 `GET /runs/{id}/report.pdf` (fpdf2, bundled DejaVu Sans in `exports/fonts`), `/report.xlsx` (Questions, Claims, Sources) and
-`/claims.csv`, built from the latest stored report, owner-scoped; untrusted text never becomes a formula or a tag. The 4 topics x
-4 intents eval is not run (live spend on hold); PowerPoint (T-93) deferred by the owner.
+`/claims.csv`, built from the latest stored report, owner-scoped; untrusted text never becomes a formula or a tag. Fit to purpose
+was checked by an owner spot check on 2026-12-14 (one live run per intent, mean 3.75 of 5, `docs/EVALUATION.md` section 6) instead of
+the 16-run eval; after it an intent's own sections render as bullets and the writer guidance was sharpened. PowerPoint (T-93) deferred.
 
 **Measured (full eval, OpenAI generator, independent Anthropic judge):** citation accuracy 0.96 in both modes (bar is
 0.85). Multi mode costs $0.151 and takes 54 s per run; single mode $0.064 and 30 s. Multi wins on verbatim quotes (100% vs 90%),
@@ -242,7 +243,7 @@ expectations met (12/12 vs 9/12) and abstaining on thin evidence. ADR-001's revi
 
 ## Next steps, in priority order (functionality first)
 
-Done recently: T-89 to T-92 (intent and downloads, ADR-009 part C; intent eval not run), T-82 to T-86 (report check, ADR-009 part B), T-77 to T-81 (follow-up rounds, ADR-009 part A), T-69 to T-76 (plan review, ADR-008; T-74's Postgres run waits for CI), T-19 (spend ceilings), T-45 (stitched quotes; saving still unmeasured), T-16/T-17/T-18/T-44 (security), T-05 (cost model).
+Done recently: T-89 to T-92 (intent and downloads, ADR-009 part C; fit checked by owner spot check), T-82 to T-86 (report check, ADR-009 part B), T-77 to T-81 (follow-up rounds, ADR-009 part A), T-69 to T-76 (plan review, ADR-008; T-74's Postgres run waits for CI), T-19 (spend ceilings), T-45 (stitched quotes; saving still unmeasured), T-16/T-17/T-18/T-44 (security), T-05 (cost model).
 
 **0. In flight (decided 2026-12-07, ADR-006 and ADR-007): search control and input hardening, T-60 to T-68.** Read
 `docs/plans/search-control-and-input-hardening.md` first (owner decisions D-1 to D-10 with reasons, verified facts, designs, probe results in section 9).

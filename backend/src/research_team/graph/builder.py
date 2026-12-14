@@ -261,7 +261,7 @@ async def finalize_node(state: ResearchState, deps: AgentDeps) -> dict[str, Any]
     verdicts = {v["claim_id"]: ClaimVerdict.model_validate(v) for v in state.get("verdicts", [])}
     assessment = Assessment.model_validate(state["assessment"]) if state.get("assessment") else None
     rendered = render_report(DraftReport.model_validate(state["draft"]), verdicts, sources, deps.ctx.today,
-                             assessment=assessment)
+                             assessment=assessment, intent=state.get("intent"))
     outcome = "completed" if rendered.all_supported else "completed_with_warnings"
     return {"report_markdown": rendered.markdown, "citations": rendered.citation_numbers, "outcome": outcome}
 

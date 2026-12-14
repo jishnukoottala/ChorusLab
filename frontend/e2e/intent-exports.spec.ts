@@ -53,3 +53,10 @@ test("a data analysis offers the spreadsheet first", async ({ page }) => {
   await expect(page.getByText("Completed", { exact: true })).toBeVisible();
   await expect(downloads(page).getByRole("link")).toHaveText(["Excel", "PDF", "Markdown", "Claims CSV"]);
 });
+
+test("a note to the report writer is sent with the run and shown on it", async ({ page }) => {
+  await page.getByLabel("Note to the report writer (optional)").fill("Include a short glossary.");
+  await startRun(page, "Intent writer note", { review: true });
+  await expect(page.getByText("Note to the writer: Include a short glossary.")).toBeVisible();
+  await expectNoViolations(page);
+});

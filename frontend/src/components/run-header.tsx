@@ -28,6 +28,7 @@ export function RunHeader({ run, onCancel, onResume }: Props) {
             <span>{run.mode === "multi" ? "Multi-agent" : "Single-agent baseline"}</span>
             <span>Purpose: {intentLabel(run.intent)}</span>
             {run.audience && <span>For: {run.audience}</span>}
+            {run.writer_note && <span className="max-w-prose">Note to the writer: {run.writer_note}</span>}
             <span>Provider: {run.llm_provider ? `${providerLabel(run.llm_provider)} only` : "Automatic"}</span>
             {run.allow_domains.length > 0 && <span>Only: {run.allow_domains.join(", ")}</span>}
             {run.block_domains.length > 0 && <span>Never: {run.block_domains.join(", ")}</span>}

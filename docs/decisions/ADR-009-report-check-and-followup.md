@@ -93,3 +93,6 @@ provider makes the call on that provider, so it is then the writer's vendor too.
   checked by an owner spot check (2026-12-14, one run per intent, mean 3.75 of 5) instead of a 4 x 4 eval.
 - After that check, `render_report` lays out claims per intent (`IntentProfile.bullets`, `paragraph`): an intent's lead
   and tail sections are always one claim per bullet.
+- Owner request 2026-12-14: an optional "Note to the report writer" (`runs.writer_note`, 500 characters, input gate)
+  goes with the topic into the same guidance block as the intent, wrapped as `<writer_note>`. The user-input rules say
+  it states wishes for sections, order or content and never changes an agent's rules; every sentence stays cited.

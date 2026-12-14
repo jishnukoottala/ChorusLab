@@ -16,7 +16,7 @@ import hashlib
 import re
 import unicodedata
 
-from research_team.agents.intent import MAX_AUDIENCE_CHARS
+from research_team.agents.intent import MAX_AUDIENCE_CHARS, MAX_WRITER_NOTE_CHARS
 from research_team.agents.schemas import (
     MAX_FEEDBACK_CHARS,
     MAX_FOLLOWUP_ITEMS,
@@ -177,6 +177,10 @@ class InputGate:
     def screen_audience(self, text: str | None) -> str | None:
         """Who the report is for (ADR-009 part C): optional; screened like a topic; blank means none."""
         return self._screen(text, "audience", MAX_AUDIENCE_CHARS) if text and text.strip() else None
+
+    def screen_writer_note(self, text: str | None) -> str | None:
+        """The person's note to the report writer: optional; screened like a topic; blank means none."""
+        return self._screen(text, "writer_note", MAX_WRITER_NOTE_CHARS) if text and text.strip() else None
 
     def screen_feedback(self, text: str) -> str:
         """A person's note to the planner during plan review (ADR-008): the same screening as a topic."""

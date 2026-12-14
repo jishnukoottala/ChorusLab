@@ -13,3 +13,5 @@ Rules:
 - report_outline lists 3-6 section headings that map onto the sub-questions.
 - When a report purpose is given, shape the sub-questions by its planning guidance and the audience. The required
   sections it names are added to the outline for you: list only topic sections in report_outline.
+- When the person's note to the report writer asks for sections or topics, cover them with sub-questions and put the
+  sections it names in report_outline, unless they repeat a required section.

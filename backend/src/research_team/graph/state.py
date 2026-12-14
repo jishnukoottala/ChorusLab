@@ -15,6 +15,7 @@ class ResearchState(TypedDict, total=False):
     topic: str
     intent: str  # ADR-009 part C: fixed when the run starts; missing in old checkpoints (reads as general)
     audience: str | None
+    writer_note: str | None  # the person's note to the report writer, given with the topic (screened)
     max_revisions: int  # per-run limit, part of the run input (NFR-02)
     plan: dict[str, Any]
     plan_approved: bool

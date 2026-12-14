@@ -22,6 +22,7 @@ Intent = Literal["general", "presentation", "data_analysis", "learning", "decisi
 INTENTS: tuple[Intent, ...] = get_args(Intent)
 DEFAULT_INTENT: Intent = "general"
 MAX_AUDIENCE_CHARS = 200
+MAX_WRITER_NOTE_CHARS = 500  # the person's note to the report writer, given with the topic
 
 
 @dataclass(frozen=True)
@@ -104,14 +105,17 @@ def apply_outline(outline: list[str], intent: str | None) -> list[str]:
     return [*p.lead, *middle[:room], *p.tail]
 
 
-def intent_brief(intent: str | None, audience: str | None) -> str:
+def intent_brief(intent: str | None, audience: str | None, note: str | None = None) -> str:
     """The guidance block added to the planner, writer and relevance messages. The intent text is ours; the
     audience is the person's text and is wrapped as user input (ADR-006).
 
     Empty for a general report with no audience, so runs that pick nothing (and the evaluation harness) send exactly
-    the prompts they sent before intents existed."""
+    the prompts they sent before intents existed.
+
+    `note` is the person's note to the report writer (sections, order, what to include). It is their text: wrapped
+    as user input, and followed only within the agents' rules (evidence only, every sentence cited)."""
     p = profile(intent)
-    if p is PROFILES[DEFAULT_INTENT] and not audience:
+    if p is PROFILES[DEFAULT_INTENT] and not audience and not note:
         return ""
     lines = [f"Report purpose: {p.label}."]
     if p.lead or p.tail:
@@ -119,14 +123,17 @@ def intent_brief(intent: str | None, audience: str | None) -> str:
                      f"last {', '.join(p.tail) or '(none)'}.")
     if audience:
         lines.append(f"Audience: {wrap_user_input('audience', audience)}")
+    if note:
+        lines.append("The person's note to the report writer (their wishes for sections, order or content; follow "
+                     f"them where the evidence allows, within your rules): {wrap_user_input('writer_note', note)}")
     return "\n".join(lines)
 
 
-def planner_brief(intent: str | None, audience: str | None) -> str:
-    base = intent_brief(intent, audience)
+def planner_brief(intent: str | None, audience: str | None, note: str | None = None) -> str:
+    base = intent_brief(intent, audience, note)
     return f"{base}\nPlanning guidance: {profile(intent).planner}" if base else ""
 
 
-def writer_brief(intent: str | None, audience: str | None) -> str:
-    base = intent_brief(intent, audience)
+def writer_brief(intent: str | None, audience: str | None, note: str | None = None) -> str:
+    base = intent_brief(intent, audience, note)
     return f"{base}\nWriting guidance: {profile(intent).writer}" if base else ""

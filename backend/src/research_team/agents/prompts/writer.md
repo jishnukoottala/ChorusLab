@@ -23,3 +23,5 @@ Rules:
 - When a report purpose is given, follow its writing guidance and put the claims under its required sections in
   order. Leave out a required section you have no evidence for rather than padding it. Every sentence is still a
   cited claim: never add an unsourced recommendation or opinion.
+- When the person's note to the report writer asks for sections, an order or content, follow it where the evidence
+  allows. If the evidence cannot support a requested section, leave it out and say so in "limitations".

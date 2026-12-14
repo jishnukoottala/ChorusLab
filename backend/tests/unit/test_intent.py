@@ -107,3 +107,8 @@ def test_a_learning_report_breaks_long_sections_into_short_paragraphs() -> None:
     text = _rendered("learning", ["Basics", "How it works"])
     assert "## Basics\n\n- Claim 0.0.[1]" in text
     assert "## How it works\n\nClaim 1.0.[1] Claim 1.1.[1] Claim 1.2.[1]\n\nClaim 1.3.[1]\n" in text
+
+
+def test_a_note_alone_makes_a_brief_and_is_wrapped_as_user_input() -> None:
+    brief = writer_brief("general", None, "Add a glossary.")
+    assert "<writer_note>Add a glossary.</writer_note>" in brief and "Report purpose: General report." in brief

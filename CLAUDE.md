@@ -32,6 +32,7 @@ Do NOT scan the repo or read whole docs to orient. Development spans many sessio
 | Plan review, approval, re-plan, expiry (T-69 to T-76) | `docs/plans/plan-review.md`, ADR-008 |
 | Report check, intent, exports, "not what I needed" follow-ups (T-77 to T-94; follow-ups T-77 to T-81, report check T-82 to T-86 and intent/exports T-89 to T-92 built; T-87 waits on owner labels, T-93 PowerPoint deferred) | `docs/plans/report-trust-and-intent.md`, ADR-009 |
 | Search control, Tavily, domain lists, content policy, prompt-injection gate (T-60 to T-68) | `docs/plans/search-control-and-input-hardening.md`, `config/content_policy.yaml`, ADR-006, ADR-007 |
+| Backup search provider, search failover (T-95 to T-103, proposed) | `docs/plans/search-failover.md`, ADR-010 |
 
 Refresh "Where the project stands" below whenever a session changes the state (same commit as `PROGRESS.md`).
 

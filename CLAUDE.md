@@ -159,7 +159,7 @@ docs/           see "Read in this order"
 - `DATABASE_URL` may be any Postgres spelling (`postgres://`, `postgresql://`, with libpq `sslmode`): `config.py` turns it into the
   asyncpg URL (`ssl=`, no `channel_binding`) and `settings.checkpoint_dsn` gives psycopg its form. Use Neon's direct host, not `-pooler`.
   `DATABASE_URL_UNPOOLED` (written by `neon init`/`neon deploy` into `.env`) wins over `DATABASE_URL` when both are set.
-  The repo is linked to Neon project `icy-tree-49394663` (`.neon` is git-ignored; `neon.ts` is the branch policy). Local
+  The repo is linked to a Neon project (its id is in the git-ignored `.neon`; `neon.ts` is the branch policy). Local
   `.env` points at the Neon `dev` branch (created 2026-12-08, expires 2026-12-15 per `neon.ts`; recreate with
   `neon checkout dev --create`). The `production` branch is Render's: never point local `.env` or a migration at it.
   `neon.ts` imports `@neon/config`; the root `package.json` the Neon CLI made is not committed (`npm i @neon/config @neon/env` to restore).

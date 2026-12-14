@@ -34,6 +34,7 @@ class RunObservation(BaseModel):
     mode: str
     repetition: int
     run_id: str
+    intent: str = "general"  # ADR-009 part C; older results files have none
     status: str
     error: str | None = None
     wall_seconds: float
@@ -80,3 +81,17 @@ class ControlOutcome(BaseModel):
     @property
     def correct(self) -> bool:
         return self.expected == self.got
+
+
+class IntentFit(BaseModel):
+    """Fit to purpose of one report (ADR-009 part C): structure in code, rating by the judge model."""
+
+    run_id: str
+    topic_id: str
+    intent: str
+    expected_sections: list[str]
+    present_sections: list[str]
+    in_order: bool
+    rating: int | None = None  # None when the judge call failed
+    unsourced_text: bool | None = None
+    reason: str = ""

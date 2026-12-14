@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 
 from research_team.evaluation.metrics import ModeSummary, Proportion
-from research_team.evaluation.records import ClaimJudgement, RunObservation
+from research_team.evaluation.records import ClaimJudgement, IntentFit, RunObservation
 from research_team.evaluation.scorecard import Scorecard
 
 
@@ -39,7 +39,8 @@ ROWS: list[tuple[str, Callable[[ModeSummary], str]]] = [
 
 
 def render_markdown(
-    card: Scorecard, observations: Sequence[RunObservation], judgements: Sequence[ClaimJudgement]
+    card: Scorecard, observations: Sequence[RunObservation], judgements: Sequence[ClaimJudgement],
+    intent_fits: Sequence[IntentFit] = (),
 ) -> str:
     judge = card.judge
     out = [
@@ -77,5 +78,28 @@ def render_markdown(
             f"| {sum(c.grounded for c in o.claims)}/{len(o.claims)} "
             f"| {'ok' if not o.expectation_failures else '; '.join(o.expectation_failures)} "
             f"| ${o.cost_usd:.3f} | {o.wall_seconds:.0f}s |")
+    if intent_fits:
+        out += render_fits(intent_fits)
     out += ["", "## Caveats (read before quoting any number)", ""] + [f"- {c}" for c in card.caveats]
     return "\n".join(out) + "\n"
+
+
+def render_fits(fits: Sequence[IntentFit]) -> list[str]:
+    """Fit to purpose (ADR-009 part C): the judge's 1-5 rating and the required sections found, per intent."""
+    out = ["", "## Fit to purpose", "",
+           "Rating 1-5 by the judge model (fit only, not truth). Sections: the intent's required lead and tail "
+           "headings found in the report; the writer may drop one it has no evidence for.", "",
+           "| Intent | Reports | Mean rating | Sections found | In order | Unsourced text |",
+           "|---|---|---|---|---|---|"]
+    for intent in sorted({f.intent for f in fits}):
+        group = [f for f in fits if f.intent == intent]
+        rated = [f.rating for f in group if f.rating is not None]
+        found = sum(len(f.present_sections) for f in group)
+        expected = sum(len(f.expected_sections) for f in group)
+        mean = f"{sum(rated) / len(rated):.2f} ({len(rated)} rated)" if rated else "n/a"
+        out.append(f"| {intent} | {len(group)} | {mean} | {found}/{expected} | {sum(f.in_order for f in group)}"
+                   f"/{len(group)} | {sum(bool(f.unsourced_text) for f in group)}/{len(group)} |")
+    out += ["", "| Topic | Intent | Rating | Sections found | Reason |", "|---|---|---|---|---|"]
+    out += [f"| {f.topic_id} | {f.intent} | {f.rating or 'n/a'} | {', '.join(f.present_sections) or 'none'} "
+            f"| {f.reason.replace('|', '/')} |" for f in fits]
+    return out

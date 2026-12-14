@@ -19,8 +19,9 @@ from research_team.core.budget import RunLimits
 from research_team.evaluation import cli as eval_cli
 from research_team.evaluation import runner as runner_module
 from research_team.evaluation.dataset import Expectation, GoldenTopic
+from research_team.evaluation.intent_fit import FitAssessment, IntentJudge, structure
 from research_team.evaluation.judge import ClaimJudge, JudgeAssessment, _Label
-from research_team.evaluation.outputs import load_results, write_results
+from research_team.evaluation.outputs import load_intent_fits, load_results, write_results
 from research_team.evaluation.recorder import RecordingFetcher
 from research_team.evaluation.records import RunObservation
 from research_team.evaluation.render import render_markdown
@@ -162,7 +163,8 @@ async def test_evaluation_stops_before_a_run_it_cannot_afford() -> None:
         def __init__(self) -> None:
             self.caps: list[float] = []
 
-        async def observe(self, topic: GoldenTopic, mode: str, repetition: int, max_cost: float) -> RunObservation:
+        async def observe(self, topic: GoldenTopic, mode: str, repetition: int, max_cost: float,
+                          intent: str = "general") -> RunObservation:
             self.caps.append(max_cost)
             return RunObservation(
                 topic_id=topic.id, topic=topic.topic, category=topic.category, mode=mode, repetition=repetition,
@@ -199,3 +201,40 @@ async def test_comparison_flags_the_adr_001_revisit_trigger(harness: Harness) ->
 def test_judge_provider_prefers_another_vendor() -> None:
     assert eval_cli.choose_judge_provider(["openai", "anthropic"], "openai") == "anthropic"
     assert eval_cli.choose_judge_provider(["openai"], "openai") == "openai"
+
+
+# --- ADR-009 part C: runs per intent and a fit-to-purpose rating ---------------------------------------------------
+
+
+def fit_judge(rating: int) -> Callable[[LLMRequest], str]:
+    def respond(request: LLMRequest) -> str:
+        assert request.purpose == "eval.intent_fit"
+        return FitAssessment(rating=rating, unsourced_text=False, reason="fits").model_dump_json()
+    return respond
+
+
+async def test_intent_runs_are_rated_for_fit_and_saved(harness: Harness, tmp_path: Path) -> None:
+    judge = make_judge(judge_by_rule(sound_judge))
+    intent_judge = IntentJudge(make_judge(fit_judge(4))._gateway)
+    outcome = EvalOutcome()
+    await run_evaluation(harness.runner, None, [TOPIC], ["multi"], 1, 100.0, outcome,
+                         intents=["general", "decision_brief"], intent_judge=intent_judge)
+    assert [o.intent for o in outcome.observations] == ["general", "decision_brief"]
+    assert outcome.judgements == []  # claim judging skipped on request
+    (fit,) = outcome.intent_fits  # the general report is not rated
+    assert fit.intent == "decision_brief" and fit.rating == 4
+    assert fit.expected_sections == ["Answer", "Options", "Risks", "Open questions"]
+    card = card_for(outcome, judge)
+    write_results(tmp_path / "out", card, outcome.observations, [], [], outcome.intent_fits)
+    text = (tmp_path / "out" / "scorecard.md").read_text()
+    assert "## Fit to purpose" in text and "| decision_brief | 1 | 4.00 (1 rated) |" in text
+    assert load_intent_fits(tmp_path / "out" / "results.json") == outcome.intent_fits
+    assert (tmp_path / "out" / "reports" / f"{TOPIC.id}-multi-decision_brief-1.md").exists()
+
+
+def test_structure_finds_required_sections_and_their_order() -> None:
+    markdown = "# T\n\n## Answer\n\nx\n\n## Costs\n\ny\n\n## Risks\n\nz\n\n## Sources\n"
+    assert structure(markdown, "decision_brief") == (["Answer", "Options", "Risks", "Open questions"],
+                                                     ["Answer", "Risks"], True)
+    assert structure("## Risks\n\n## Answer\n", "decision_brief")[2] is False
+    assert structure(markdown, "general") == ([], [], True)

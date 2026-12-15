@@ -30,7 +30,8 @@ ends 2027-01-01) and Bing's Search API (retired 2025-08-11) are not available.
 
 Option 2 with **Exa** as the second provider: native include and exclude domain lists (so ADR-007 allow-lists keep working after
 failover), a free monthly allowance that resets, and a lower price per search than Tavily. Brave Search API is the documented
-alternative and an optional third link. Failover on transport, 5xx, 429, quota and auth errors; never on a 400 (the next provider
+alternative and an optional third link. Firecrawl also fits (native domain lists, monthly free tier) but its free tier is
+smaller and limited to 10 searches a minute; its page-scraping strength is a separate decision. Failover on transport, 5xx, 429, quota and auth errors; never on a 400 (the next provider
 would refuse the same input). Quota and auth open the breaker for a long cooldown. A provider that cannot filter by domain is skipped
 for allow-listed runs. Results carry `provider`, `rank` and an optional `score`; ranking keeps the provider's order and merges
 mixed providers by reciprocal rank fusion; the score floor applies only to Tavily.

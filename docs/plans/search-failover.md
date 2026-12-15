@@ -48,22 +48,22 @@ Bing Web Search API was retired on 2025-08-11. Google's Custom Search JSON API i
 2027-01-01; its replacement (Vertex AI Search, now Agent Search) searches your own sites, and full-web search has no public price.
 Both are out.
 
-| | Tavily (today) | **Exa** | **Brave Search API** | Serper | SearXNG (self-hosted) |
-|---|---|---|---|---|---|
-| What it is | Search API built for agents | Own neural web index, built for agents | Own independent web index | Google results, scraped and resold | Meta-search over other engines |
-| Price per 1,000 searches | $8 pay-as-you-go ($5 to $7.50 on plans) | $4 (`lite`), $7 (`auto`/`fast`); page text extra, $1 per 1,000 pages | $5 | $0.30 to $1.00 | Hosting only |
-| Free allowance | 1,000 credits a month, no card | $10 a month (up to 2,500 `lite` searches), resets monthly, no card | $5 credit a month (about 1,000 searches) | 2,500 searches once; paid credits expire in 6 months | n/a |
-| Rate limit | 100/min free, 1,000/min paid | Not stated for free; 50/s on Growth | 50/s | Not stated | Upstream engines block datacentre IPs |
-| Native include/exclude domains | Yes (lists) | **Yes, up to 1,200 each, wildcards and paths** | Only `site:` operators in the query (experimental, no `-site:`) | `site:` operators in the query | Per-engine, unreliable |
-| Relevance score in results | Yes, 0 to 1, calibrated by our probe | No (rank only) | No (rank only) | No (position only) | No |
-| Snippet | `content`, median 1,210 chars | `highlights` or `text` on request | `description` plus optional `extra_snippets` | `snippet`, short | Short |
-| Published date | Rare (7 of 230) | `publishedDate` (estimated) | `page_age` / `age` | `date` sometimes | Sometimes |
-| Licence / terms risk | Commercial API | Commercial API | Commercial API, own index | Resells Google results: terms risk is the vendor's, but outages follow Google's anti-bot changes | AGPL-3.0 (fine as a separate service); the real risk is upstream blocking |
-| Independent of Tavily's failure? | n/a | Yes | Yes | Yes | Yes |
-| Fits our free Render backend? | Yes (HTTP) | Yes (HTTP) | Yes (HTTP) | Yes (HTTP) | No: needs its own always-on host |
+| | Tavily (today) | **Exa** | **Brave Search API** | Firecrawl | Serper | SearXNG (self-hosted) |
+|---|---|---|---|---|---|---|
+| What it is | Search API built for agents | Own neural web index, built for agents | Own independent web index | Scraping platform with a search endpoint (index not disclosed) | Google results, scraped and resold | Meta-search over other engines |
+| Price per 1,000 searches | $8 pay-as-you-go ($5 to $7.50 on plans) | $4 (`lite`), $7 (`auto`/`fast`); page text extra, $1 per 1,000 pages | $5 | 2 credits per search of up to 10 results: about $7.60 on Hobby ($19 for 5,000 credits), $2 on Standard ($99 for 100,000); page content +1 credit a page | $0.30 to $1.00 | Hosting only |
+| Free allowance | 1,000 credits a month, no card | $10 a month (up to 2,500 `lite` searches), resets monthly, no card | $5 credit a month (about 1,000 searches) | 1,000 credits a month (about 500 searches), resets, no card; free accounts get HTTP 402 when used up | 2,500 searches once; paid credits expire in 6 months | n/a |
+| Rate limit | 100/min free, 1,000/min paid | Not stated for free; 50/s on Growth | 50/s | **10 searches a minute and 2 concurrent on free**; 5 concurrent on Hobby | Not stated | Upstream engines block datacentre IPs |
+| Native include/exclude domains | Yes (lists) | **Yes, up to 1,200 each, wildcards and paths** | Only `site:` operators in the query (experimental, no `-site:`) | Yes, `includeDomains` or `excludeDomains`, **not both in one call** (hostnames only) | `site:` operators in the query | Per-engine, unreliable |
+| Relevance score in results | Yes, 0 to 1, calibrated by our probe | No (rank only) | No (rank only) | No (rank only) | No (position only) | No |
+| Snippet | `content`, median 1,210 chars | `highlights` or `text` on request | `description` plus optional `extra_snippets` | `description`, plus highlights; can return the full page as Markdown (`scrapeOptions`) | `snippet`, short | Short |
+| Published date | Rare (7 of 230) | `publishedDate` (estimated) | `page_age` / `age` | Not documented for web results (news only); `tbs` filters by date | `date` sometimes | Sometimes |
+| Licence / terms risk | Commercial API | Commercial API | Commercial API, own index | Commercial API (open-source core is AGPL-3.0; the hosted API is what we would use) | Resells Google results: terms risk is the vendor's, but outages follow Google's anti-bot changes | AGPL-3.0 (fine as a separate service); the real risk is upstream blocking |
+| Independent of Tavily's failure? | n/a | Yes | Yes | Yes | Yes | Yes |
+| Fits our free Render backend? | Yes (HTTP) | Yes (HTTP) | Yes (HTTP) | Yes (HTTP) | Yes (HTTP) | No: needs its own always-on host |
 
 Sources: Tavily credits and errors (docs.tavily.com, help.tavily.com), Exa pricing and search reference (exa.ai/docs), Brave pricing
-and operators (api-dashboard.search.brave.com), Serper pricing (apiserpent.com summary of serper.dev, checked 2026-12-04), SearXNG
+and operators (api-dashboard.search.brave.com), Firecrawl billing, pricing and search reference (docs.firecrawl.dev, firecrawl.dev/pricing, checked 2026-12-15), Serper pricing (apiserpent.com summary of serper.dev, checked 2026-12-04), SearXNG
 rate-limit behaviour (ssdnodes.com), Google and Bing status (firecrawl.dev, learn.microsoft.com). Unmeasured: result quality for our
 topics. Section 9 says how to measure it before relying on any of them.
 
@@ -81,6 +81,15 @@ topics. Section 9 says how to measure it before relying on any of them.
 4. **Published dates**, which the report check (ADR-009 part B, source age) can use. Tavily rarely sends them.
 5. Brave is the better pick if the owner wants an **independent index with no AI-company dependency**, or if Exa's `lite` mode turns
    out to drop domain filters (open question Q-3). It is a small adapter, so it can be a third link in the chain later (T-102).
+
+**Firecrawl (asked about 2026-12-15): a close second, and the better pick if page fetching is also to be fixed.** Its search has
+native domain lists and a monthly free tier, so it would work as the backup. It loses to Exa for this job on three points: the free
+tier is about 500 searches against Exa's up to 2,500; the free plan allows only 10 searches a minute and 2 at once, and one run
+fires about 8 searches from up to 5 researchers in parallel, so a failover burst would hit HTTP 429; and allow and block lists
+cannot go in the same call (we would send the allow-list and keep enforcing the block list in our code, which ADR-007 already
+does). Its real strength is different: it can return each result's full page as clean Markdown (`scrapeOptions`, +1 credit a page),
+which could replace our own fetcher where it fails. Failed fetches were about a third of attempts (search-control plan, D-7), a
+bigger loss than search outages. That is a separate decision (open question Q-9), not part of the backup.
 
 Not recommended: **Serper** (cheapest, but rank-only results, short snippets, credits expire, and it depends on scraping Google);
 **SearXNG** (needs its own server, and Google and others block datacentre IPs, so it fails exactly when you need it);
@@ -246,3 +255,4 @@ No secret values in the repo (it is public). `/api/system/status` shows provider
 | Q-6 | Do you want to pin a run's search provider from the UI (like `llm_provider`), or only for evals? | Evals only for now |
 | Q-7 | Are you happy to sign up for an Exa key (free, no card) and add it on Render yourself? | Yes; nothing in the repo holds it |
 | Q-8 | Run the backup quality eval (T-101, about $2 to $4) now, or after the spend hold lifts? | After the build; your call on timing |
+| Q-9 | Firecrawl as a page fetcher for pages our own fetch fails on (a separate plan), and then also as the search backup instead of Exa? | Measure fetch failures first (T-65 records them); decide after |

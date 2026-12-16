@@ -76,9 +76,11 @@ flag is not RBAC, but the owner should confirm (Q-1).
 
 ### 4.1 What the person sees
 
+**Role rule (owner answers to Q-7 and Q-10, via the roles plan, ADR-011 and BR-11):** a regular user sees the story in plain language with stage names, questions, status, searches in words and times, but **no model or provider names, no costs, no tokens and no raw trace**. An admin sees everything below, including the "Technical details" toggle. The server builds a role-specific story document (the user version never contains the forbidden keys, same rule as `RunOut`); hiding fields in the browser is not enough.
+
 The run page gets a **story** in place of the event list, ordered by stage. Each stage is a card that is live while running and
-collapses to one line when done. Raw events stay available under a "Technical details" toggle (for the owner's learning).
-The sketch below is illustrative: topics, models and numbers are made up.
+collapses to one line when done. Raw events stay available to admins under a "Technical details" toggle (for the owner's learning); regular users never receive them.
+The sketch below is the **admin** view and is illustrative (topics, models and numbers are made up); a regular user sees the same cards without the model, provider, cost and token parts.
 
 ```
 1. Plan                done   12 s   $0.004   planner on gpt-4.1-mini (OpenAI)
@@ -99,12 +101,12 @@ Total  2 min 41 s   $0.142 of your $0.20 cap   38 model calls   11 searches   23
 ```
 
 Rules for the copy: plain sentences, no internal names (`researcher.extract`, `node_started`) outside "Technical details", the
-provider name next to every model name, times in the person's local time zone, money to the cent with the cap beside it.
+provider name next to every model name (admin only), times in the person's local time zone, money to the cent with the cap beside it (admin only; users see their credit balance, ADR-011).
 
 ### 4.2 Per-question detail (the owner's main ask)
 
 For every plan question: the question text, status (queued, searching, reading, extracting, done, failed, no sources), the
-agent and **every model that worked on it** (with provider, attempts and failovers), each search query with its result count,
+agent and, for admins, **every model that worked on it** (with provider, attempts and failovers), each search query with its result count,
 each page read (domain, title, kept or dropped and why), evidence kept, gaps the researcher reported, time, tokens and cost.
 Follow-up rounds add their gap questions as new rows marked "added in follow-up 1".
 
@@ -265,7 +267,7 @@ scale (tens of runs a day) there is no need for a cron, which Render free does n
 
 - Admin views show **metadata only**: status, times, cost, mode, intent, providers, models, counts, verdict counts, domains of
   sources. **Not** the topic, plan questions, writer note, report, search query text or quotes.
-- Users see their own run story in full, as today (owner-scoped by `_mine`).
+- Users see their own run story (owner-scoped by `_mine`) in the redacted form of section 4.1: no models, costs, tokens or raw events.
 - If the owner wants topics visible to admins (Q-2), make it a setting `ADMIN_CAN_VIEW_CONTENT` (default off), and log every
   content view in `admin_audit` with a reason.
 - `call_log` and `run_metrics` hold no user text, so they can be kept longer than content (Q-4). Per-user rows key on `user_id`;
@@ -310,7 +312,7 @@ Each item: tests first, offline suite stays free, files under about 600 lines, n
 | Q-4 | How long to keep metrics vs content? Ties into T-20 data retention | Content 90 days, metrics 13 months |
 | Q-5 | Alerts in v1, or dashboard only? Where would an alert go (email, Slack)? | Dashboard only in v1 |
 | Q-6 | Charts: add a small library (Recharts) or hand-built SVG/CSS bars? | Recharts for time series; plain bars for tiles |
-| Q-7 | Should normal users see per-question cost and the model names? | Yes to both (your ask) |
+| Q-7 | Should normal users see per-question cost and the model names? | **Answered (roles plan): no.** Only admins see models, providers, costs and tokens |
 | Q-8 | Time zone for "per day" and display | Store UTC; display and day boundaries in the viewer's browser time zone |
 | Q-9 | Which KPIs matter most to you? The overview shows 8 tiles; pick or change them | The 8 in section 5.1 |
-| Q-10 | Should the "Technical details" raw trace stay visible to normal users, or admins only? | Visible to the run owner, collapsed by default |
+| Q-10 | Should the "Technical details" raw trace stay visible to normal users, or admins only? | **Answered (roles plan): admins only.** Users never receive raw events |

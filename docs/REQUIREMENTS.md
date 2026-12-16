@@ -54,6 +54,10 @@ private/internal document ingestion, Redis, paywalled content. **No private or i
 | FR-18 | **Report check** after the critic: per-question status (answered, partial, missing) and coverage, machine-readable claim flags, source type, rating and date mix, relevance of each section to the question and intent (off-target moved to an appendix), shown in an evidence panel (`docs/plans/report-trust-and-intent.md`) | Should (owner decision 2026-12-13) |
 | FR-19 | **Intent and audience** chosen at run start steer the planner, the writer's outline and the relevance check; downloads in Markdown, PDF, XLSX and CSV (PowerPoint deferred) | Should (owner decision 2026-12-13) |
 | FR-20 | **"Not what I needed"**: on a finished run the person names what is missing; a gap plan (at most 3 questions) is shown with its cost, then only the gaps are researched and the report revised, at most 2 rounds with an own cap per round; every version is kept | Should (owner decision 2026-12-13) |
+| FR-23 | **Roles:** admin and regular user, enforced in the backend; regular users always run multi-agent with plan review and never receive the mode, cost cap, costs, model names or raw trace (`docs/plans/roles-credits-and-run-progress.md`) | Proposed 2026-12-16 |
+| FR-24 | **Credits:** each invited person starts with a welcome grant (0.50 USD equivalent) and can only research within the available balance; reserve on start and approve, settle actual cost on every pause and finish, refund failed runs | Proposed 2026-12-16 |
+| FR-25 | **Admin people page:** invite by email, load or adjust credits by email, disable, per-person ledger | Proposed 2026-12-16 |
+| FR-26 | **Business-friendly new-run form** and a **progress screen** (stages, bar, elapsed time) for regular users | Proposed 2026-12-16 |
 
 ## 5. Non-functional requirements
 
@@ -88,6 +92,9 @@ private/internal document ingestion, Redis, paywalled content. **No private or i
 | BR-06 | Plan approval must happen before any research spend. Research runs only on a plan the person has seen (approve never accepts a plan sent by the client). |
 | BR-07 | A follow-up round spends nothing on research before the person approves its gap plan, and never spends more than its own round cap. |
 | BR-08 | No numeric report quality score is shown until the model judgments behind it agree with human labels at 0.8 or better. |
+| BR-09 | What a role may do or see is decided by the backend on every request; hiding in the UI is never the control. (proposed 2026-12-16) |
+| BR-10 | A regular user's run never has a cost cap above the person's available credits; a failed run is refunded. (proposed 2026-12-16) |
+| BR-11 | A regular user's browser never receives model names, provider names, prompts, search queries, token counts or USD costs of a run. (proposed 2026-12-16) |
 
 ## 7. User stories
 

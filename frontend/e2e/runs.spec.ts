@@ -191,3 +191,19 @@ test("a sleeping API shows a clear error and the runs list backs off instead of 
   await page.waitForTimeout(8_000);
   expect(calls).toBe(1);
 });
+
+test("an idle runs list is not re-requested every few seconds", async ({ page }) => {
+  // No listed run is pending or running, so the list refreshes about once a minute, not every 5 s.
+  await page.route("**/api/backend/runs?limit=50", (route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify({ items: [], total: 0, limit: 50, offset: 0 }) }),
+  );
+  const calls: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/backend/runs?limit=50")) calls.push(request.url());
+  });
+  await page.goto("/");
+  await expect(page.getByText("No runs yet. Start one on the left.")).toBeVisible();
+  await page.waitForTimeout(8_000);
+  expect(calls).toHaveLength(1);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});

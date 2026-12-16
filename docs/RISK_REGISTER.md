@@ -40,7 +40,7 @@ Ordered by residual risk and how cheaply they can be closed.
 | 2 | **R-10** Sensitive topics leave the machine | Full prompts, including fetched page text, go to model vendors and (if configured) Langfuse Cloud | T-21 |
 | 3 | **R-11** No data retention limit | Runs and full fetched page text are kept forever | T-20 |
 | 4 | **R-25** No CI, deployment or rollback | Regressions can ship unnoticed | T-50, T-51, T-04 |
-| 5 | **R-21** Single search provider | Tavily down means no evidence | T-23 |
+| 5 | **R-21** Single search provider | Tavily down means no evidence | T-95 to T-103 |
 
 ---
 
@@ -228,7 +228,7 @@ Ordered by residual risk and how cheaply they can be closed.
 - **Inherent:** Likelihood Medium, Impact High.
 - **Detection:** Failed `tool_call` events and `agent_error` events; the UI marks them as problems.
 - **Mitigation:** Retries with backoff; each sub-question fails independently so the rest still run; the run ends with gaps flagged or `failed`, and can be resumed. No second provider.
-- **Residual:** Medium. **Status:** Partial. **Backlog:** T-23 (a second search provider behind the same interface, P3).
+- **Residual:** Medium. **Status:** Partial. **Backlog:** T-95 to T-103 (search gateway with failover to a second provider, plan `docs/plans/search-failover.md`, ADR-010 proposed 2026-12-14; replaces T-23).
 
 ### R-22 Runs execute inside the API process
 - **Description:** Runs are asyncio tasks in the web server (assumption A5). A crash or deploy kills in-flight runs; capacity is one process.

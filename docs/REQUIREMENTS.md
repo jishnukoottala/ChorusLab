@@ -54,6 +54,8 @@ private/internal document ingestion, Redis, paywalled content. **No private or i
 | FR-18 | **Report check** after the critic: per-question status (answered, partial, missing) and coverage, machine-readable claim flags, source type, rating and date mix, relevance of each section to the question and intent (off-target moved to an appendix), shown in an evidence panel (`docs/plans/report-trust-and-intent.md`) | Should (owner decision 2026-12-13) |
 | FR-19 | **Intent and audience** chosen at run start steer the planner, the writer's outline and the relevance check; downloads in Markdown, PDF, XLSX and CSV (PowerPoint deferred) | Should (owner decision 2026-12-13) |
 | FR-20 | **"Not what I needed"**: on a finished run the person names what is missing; a gap plan (at most 3 questions) is shown with its cost, then only the gaps are researched and the report revised, at most 2 rounds with an own cap per round; every version is kept | Should (owner decision 2026-12-13) |
+| FR-21 | **Run story**: the run page explains each stage and each plan question in plain language: status, agent, every model and provider used, searches, pages read, retries and failovers, time and cost; raw events behind a toggle (`docs/plans/run-story-and-admin-dashboard.md`) | Proposed (2026-12-14) |
+| FR-22 | **Admin dashboard**: admins (by GitHub id) see operational KPIs across all runs (volume, reliability, speed, cost vs ceilings, quality proxies, safety, orchestration) with metadata only, every access audited | Proposed (2026-12-14) |
 
 ## 5. Non-functional requirements
 

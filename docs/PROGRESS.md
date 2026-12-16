@@ -209,6 +209,24 @@ Priority: **P1** blocks a required deliverable or closes the top open risk, **P2
 | T-93 | **C. PowerPoint export** | P3 | T-90 | Deferred by the owner |
 | T-94 | Optional: skip the critic LLM for very high-overlap quotes to cut critic cost | P3 | T-35 | Eval shows no accuracy loss; new ADR superseding part of ADR-005 |
 
+### Run story and admin dashboard (DRAFT 2026-12-14, awaiting owner answers to Q-1 to Q-10; plan in `docs/plans/run-story-and-admin-dashboard.md`, ADR-012 proposed, FR-21, FR-22). Order: part 0, then A, then B
+| ID | Task | Pri | Deps | Done when |
+|---|---|---|---|---|
+| T-128 | **0. Step scope:** context variable (stage, sub_question, round, revision) set per graph node; gateway and tool instrument stamp it on `llm_call`, `llm_failover`, `tool_call`; `node_finished` gains `duration_ms` | P1 | owner answers | Architecture test: every `llm_call` in the offline E2E run has stage and (for research) sub_question |
+| T-129 | **0. Retry events:** `llm_retry` (purpose, provider, attempt, error kind, wait) from the gateway retry callback | P1 | T-128 | Unit test with a scripted 429 shows the event |
+| T-130 | **0. Metrics tables:** `call_log` (one row per model or tool attempt) and `run_metrics` (one row per finished run), no user text; migration; backfill script from `run_events` | P1 | T-128, T-129, T-39 | Totals match `runs.cost_usd` in tests; works on SQLite and Postgres (CI) |
+| T-131 | **0. Counters:** input-gate refusals by rule, spend-ceiling refusals, rate-limit hits, `run_resumed`, `runs.error_kind`, approval wait time | P2 | T-130 | Each counter written in a test; no user text stored |
+| T-132 | **A. Story projection:** pure `story.py` (events + run row to stages and per-question cards), `GET /api/runs/{id}/story`, SSE hint | P1 | T-128 | Fixture tests on recorded runs, including failover, empty question, follow-up round, old events without scope |
+| T-133 | **A. Story UI:** stage cards and per-question detail, plain-language copy; role-specific story (users: no models, costs or raw trace; admins: models, searches, pages, retries, failovers, time, cost, raw trace behind "Technical details") | P1 | T-132 | E2E on the offline stack; axe scan clean |
+| T-134 | **A. Story copy review** with the owner on two real runs | P2 | T-133 | Owner signs off the wording |
+| T-135 | **B. Admin access:** `ADMIN_USER_IDS`, `require_admin` on `/api/admin/*`, `admin_audit`, frontend link shown only to admins | P1 | owner Q-1 | Test: every admin route returns 403 to a non-admin and to a plain API token |
+| T-136 | **B. Overview:** KPI tiles and queries (section 5.2), window switch, previous-window comparison, Tavily `GET /usage` cached 1 h | P1 | T-130, T-135 | Query tests on seeded data; page E2E |
+| T-137 | **B. Detail pages:** runs (metadata only), reliability, cost, quality, users | P2 | T-136 | E2E; no topic or report text in any admin response (test) |
+| T-138 | **B. Download counter** per format | P3 | T-130 | Counted in a test |
+| T-139 | **C. Alerts** (only if Q-5 says yes) | P3 | T-136 | Alert fires in a test |
+| T-140 | **C. Admin content view with audit and reason** (only if Q-2 says yes) | P3 | T-135 | Every view audited |
+| T-141 | **C. Langfuse deep link per run** from the story and admin runs table | P3 | T-41 | Link opens the run's trace |
+
 ### Search failover (PROPOSED 2026-12-14, waiting on owner answers; plan `docs/plans/search-failover.md`, ADR-010; replaces T-23, R-21)
 | ID | Task | Pri | Deps | Done when |
 |---|---|---|---|---|
@@ -268,6 +286,7 @@ Priority: **P1** blocks a required deliverable or closes the top open risk, **P2
 
 | Date | What happened | Commit(s) |
 |---|---|---|
+| 2026-12-14 | **Planned the run story and admin dashboard** (owner: the raw trace means nothing to a normal user; wants which question, which model, every step explained, plus operational KPIs). Verified gap: `llm_call` and `llm_failover` carry no sub-question and retries are not emitted. Draft plan, ADR-012 (proposed), FR-21, FR-22, T-128 to T-141. No code. | branch `claude/plan-run-story-admin` |
 | 2026-12-16 | **Runs vanishing on the hosted API.** With no Postgres URL the API silently fell back to a SQLite file, which Render wipes on restart, so runs appeared and later disappeared. New `REQUIRE_POSTGRES` setting (true in `render.yaml`) refuses to start on SQLite; `/readyz` reports `database_backend`. | branch `fix/require-postgres` |
 | 2026-12-16 | **Outage fix and calmer polling.** The hosted API crash-looped at `alembic upgrade head` (database password rejected; fixed in the host's settings, not in code) and the dashboard fired a new runs request every 5 s regardless. PR 10: `usePolling` runs one request at a time, backs off on failure (60 s cap), stops after 5 failures with a Try again button; the BFF proxy gives JSON calls a 25 s deadline; gateway errors read "backend unavailable"; the container prints one `STARTUP FAILED` line when the migration fails. Follow-up: the runs list polls every 5 s only while a listed run is pending or running (60 s otherwise), spend panel every 60 s. | PR 10, branch `fix/idle-polling` |
 | 2026-12-14 | **Search failover planned (no product code changed).** Owner asked for a backup to Tavily. Plan `docs/plans/search-failover.md`, ADR-010 (proposed), T-95 to T-103 replacing T-23. Verified: Tavily 401/432/433 are not retried and nothing fails over; ranking sorts by Tavily score; tool name `tavily_search` is also the pricing key. Compared Exa, Brave, Firecrawl, Serper, SearXNG (Google CSE closed to new customers, Bing retired); recommended Exa, Brave optional. 9 open owner questions in section 11. | branch `claude/search-failover-plan` |

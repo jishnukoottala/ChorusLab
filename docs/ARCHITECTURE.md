@@ -129,6 +129,14 @@ sequenceDiagram
 > by the fingerprint of their id); a token caller sees only token runs with its own fingerprint. Anything else is 404.
 > Access never depends on the login, which can change on GitHub. Code: `frontend/src/lib/session.ts`,
 > `frontend/src/app/api/auth/github/`, `backend/src/research_team/api/security.py`.
+>
+> **Roles (ADR-011).** `require_token` also decides `Caller.role` on every request: a plain API token is `admin`; a
+> signed-in person is `admin` only when their id is in `ADMIN_USER_IDS`, otherwise `user`. Nothing the browser sends
+> changes it. `require_admin` guards admin routes (403). A user's run JSON comes from `api/user_views.py`, built as
+> allow-lists from the admin schemas (no mode, provider, limits, usage, USD or model route; credits instead, 1 credit =
+> 1 cent), and their live trace keeps only allow-listed progress events and payload keys. A user who sends mode,
+> provider, the plan-review flag or limits gets 403. `GET /api/system/me` tells the frontend which view to show; the
+> frontend fails closed to the user view.
 
 - **What it is.** A shared secret that *you* generate; there are no accounts or sign-up. It lives in
   the backend's `.env` as `API_TOKENS` (comma-separated, so several can be valid at once). Generate one

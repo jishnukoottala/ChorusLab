@@ -148,7 +148,8 @@ async def test_cors_is_off_by_default_and_opt_in_per_origin(make_api: ApiFactory
 # --- Signed-in people behind the Next.js server (GitHub sign-in) ------------------------------
 
 PROXY_TOKEN = "proxy-test-token-789"
-PROXY = {"proxy_tokens": [SecretStr(PROXY_TOKEN)]}
+# These people are admins so their runs may skip plan review; ownership does not depend on the role.
+PROXY = {"proxy_tokens": [SecretStr(PROXY_TOKEN)], "admin_user_ids": ["gh:1001", "gh:2002"]}
 
 
 def _as_user(api: Any, user: str | None) -> Any:

@@ -18,6 +18,16 @@ export type RunStatus =
 
 export type RunMode = "multi" | "single";
 
+/** Mirrors GET /api/system/me (ADR-011). The server decides the role on every request and enforces it; the UI only
+ * uses it to show or hide admin parts. */
+export type Role = "admin" | "user";
+
+export interface Me {
+  role: Role;
+  login: string | null;
+  user_id: string | null;
+}
+
 /** Mirrors `ProviderName` in backend/src/research_team/config.py. */
 export type ProviderName = "openai" | "anthropic" | "gemini";
 
@@ -156,19 +166,24 @@ export interface RunResult {
 /** What the report is for (ADR-009 part C); fixed once the run starts. */
 export type Intent = "general" | "presentation" | "data_analysis" | "learning" | "decision_brief";
 
+/**
+ * A run as the API returns it. The admin gets mode, provider, limits and usage in USD; a regular user gets none of
+ * them and `credits_used` instead (ADR-011, `api/user_views.py`), so those fields are optional here.
+ */
 export interface Run {
   id: string;
   topic: string;
-  mode: RunMode;
-  llm_provider: ProviderName | null;
+  mode?: RunMode; // admin only
+  llm_provider?: ProviderName | null; // admin only
   allow_domains: string[]; // empty = any site
   block_domains: string[];
   status: RunStatus;
-  require_plan_approval: boolean;
-  limits: Limits;
+  require_plan_approval?: boolean; // admin only
+  limits?: Limits; // admin only
   plan: ResearchPlan | null;
-  error: string | null;
-  usage: Usage;
+  error: string | null; // a user gets plain words, the admin the raw error
+  usage?: Usage; // admin only
+  credits_used?: number; // users only: 1 credit = 1 US cent
   has_report: boolean;
   intent: Intent;
   audience: string | null;
@@ -178,14 +193,25 @@ export interface Run {
   finished_at: string | null;
 }
 
-/** What the plan review card shows (ADR-008). Present only while the run awaits approval. */
-export interface PlanEstimate {
+/** What the plan review card shows (ADR-008). Present only while the run awaits approval. The admin gets USD, a
+ * user the same amounts in credits (ADR-011). */
+export interface AdminEstimate {
   typical_usd: number;
   high_usd: number;
   per_question_usd: number;
   spent_usd: number;
   cap_usd: number;
 }
+
+export interface UserEstimate {
+  typical_credits: number;
+  high_credits: number;
+  per_question_credits: number;
+  spent_credits: number;
+  cap_credits: number;
+}
+
+export type PlanEstimate = AdminEstimate | UserEstimate;
 
 export interface PlanReviewInfo {
   round: number;
@@ -214,7 +240,8 @@ export interface FollowupInfo {
   round: number; // approved rounds so far
   max_rounds: number;
   can_request: boolean;
-  cap_usd: number; // each round's own limit
+  cap_usd?: number; // each round's own limit (admin)
+  cap_credits?: number; // the same in credits (users)
   pending_plan: GapPlan | null;
   estimate: PlanEstimate | null;
   awaiting_since: string | null;
@@ -234,7 +261,7 @@ export interface ReportVersion {
   version: number;
   trigger: "initial" | "followup";
   created_at: string;
-  cost_usd: number;
+  cost_usd?: number; // admin only
 }
 
 export interface RunDetail extends Run {
@@ -252,12 +279,13 @@ export interface RunList {
   offset: number;
 }
 
+/** Mode, provider, plan approval and limits are the admin's: a user who sends any of them gets 403 (ADR-011). */
 export interface CreateRunInput {
   topic: string;
-  mode: RunMode;
-  llm_provider?: ProviderName; // omitted = automatic failover chain
-  require_plan_approval: boolean;
-  limits?: Partial<Limits>;
+  mode?: RunMode; // admin only
+  llm_provider?: ProviderName; // admin only; omitted = automatic failover chain
+  require_plan_approval?: boolean; // admin only; omitted = review the plan (the API default)
+  limits?: Partial<Limits>; // admin only
   allow_domains?: string[];
   block_domains?: string[];
   intent?: Intent; // omitted = general

@@ -1,4 +1,4 @@
-import type { CreateRunInput, FollowupRequest, PlanDecision, Run, RunDetail, RunList, SystemStatus } from "./types";
+import type { CreateRunInput, FollowupRequest, Me, PlanDecision, Run, RunDetail, RunList, SystemStatus } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -52,6 +52,8 @@ const post = <T>(path: string, body?: unknown) =>
 
 export const api = {
   listRuns: () => request<RunList>("/runs?limit=50"),
+  me: () => request<Me>("/system/me"),
+  /** Admin only (ADR-011): a regular user gets 403. */
   systemStatus: () => request<SystemStatus>("/system/status"),
   getRun: (id: string) => request<RunDetail>(`/runs/${id}`),
   createRun: (input: CreateRunInput) => post<Run>("/runs", input),

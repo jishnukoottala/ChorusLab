@@ -1,4 +1,4 @@
-import { formatCost } from "@/lib/format";
+import { estimateAmounts, formatAmount } from "@/lib/format";
 import type { PlanEstimate } from "@/lib/types";
 import { Notice } from "./ui";
 
@@ -18,19 +18,22 @@ export function PlanBudget({
   scope?: "run" | "followup"; // a follow-up round has its own limit (ADR-009)
 }) {
   const limitOf = scope === "run" ? "This run's limit" : "This follow-up's own limit";
-  const typical = Math.max(0, estimate.typical_usd + (questions - shownQuestions) * estimate.per_question_usd);
-  const ratio = estimate.typical_usd > 0 ? estimate.high_usd / estimate.typical_usd : 1;
+  // The admin sees USD, a user credits (ADR-011); the arithmetic is the same.
+  const e = estimateAmounts(estimate);
+  const show = (value: number) => formatAmount(e.unit === "credits" ? Math.round(value) : value, e.unit);
+  const typical = Math.max(0, e.typical + (questions - shownQuestions) * e.perQuestion);
+  const ratio = e.typical > 0 ? e.high / e.typical : 1;
   const high = typical * ratio;
-  const overCap = high > estimate.cap_usd;
+  const overCap = high > e.cap;
 
   return (
     <div className="mt-4 space-y-2 text-sm" aria-labelledby="plan-budget-heading" role="group">
       <h3 id="plan-budget-heading" className="font-medium">
-        Cost
+        {e.unit === "credits" ? "Credits" : "Cost"}
       </h3>
       <p>
-        Estimated cost {formatCost(typical)} to {formatCost(high)}. Spent on planning so far {formatCost(estimate.spent_usd)}. {limitOf}{" "}
-        is {formatCost(estimate.cap_usd)}.
+        {e.unit === "credits" ? "Estimated" : "Estimated cost"} {show(typical)} to {show(high)}. Spent on planning so far {show(e.spent)}.{" "}
+        {limitOf} is {show(e.cap)}.
       </p>
       {overCap && (
         <Notice>

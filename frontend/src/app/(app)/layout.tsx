@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
+import { RoleProvider } from "@/components/role-context";
 import { SessionWatcher } from "@/components/session-watcher";
 import { SignOutButton } from "@/components/sign-out-button";
 import { isSignedIn } from "@/lib/session";
@@ -9,7 +10,7 @@ import { isSignedIn } from "@/lib/session";
 export default async function AppLayout({ children }: { children: ReactNode }) {
   if (!(await isSignedIn())) redirect("/login");
   return (
-    <>
+    <RoleProvider>
       <SessionWatcher />
       <header className="sticky top-0 z-20 border-b border-line-subtle bg-canvas/90 backdrop-blur-sm">
         <div className="mx-auto flex h-14 max-w-[1200px] items-center justify-between px-4 sm:px-6">
@@ -23,6 +24,6 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <main id="main" className="mx-auto max-w-[1200px] px-4 py-6 sm:px-6 sm:py-8">
         {children}
       </main>
-    </>
+    </RoleProvider>
   );
 }

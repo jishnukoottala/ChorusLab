@@ -92,9 +92,12 @@ def create_app(settings: Settings | None = None, overrides: ContainerOverrides |
         return response
 
     @app.exception_handler(SpendCeilingError)
-    async def _spend(_: Request, exc: SpendCeilingError) -> JSONResponse:
-        # 429, not 503: the server is healthy, the caller's budget window is exhausted.
-        return error(status.HTTP_429_TOO_MANY_REQUESTS, "spend_ceiling", str(exc))
+    async def _spend(request: Request, exc: SpendCeilingError) -> JSONResponse:
+        # 429, not 503: the server is healthy, the caller's budget window is exhausted. A regular user is not told
+        # USD amounts or setting names (ADR-011).
+        caller = getattr(request.state, "caller", None)
+        message = str(exc) if caller is None or caller.is_admin else exc.user_message
+        return error(status.HTTP_429_TOO_MANY_REQUESTS, "spend_ceiling", message)
 
     @app.exception_handler(InputRejected)
     async def _rejected(_: Request, exc: InputRejected) -> JSONResponse:

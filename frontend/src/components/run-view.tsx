@@ -13,6 +13,8 @@ import { FollowupReview } from "./followup-review";
 import { PlanReview } from "./plan-review";
 import { ReportVersions } from "./report-versions";
 import { RunHeader } from "./run-header";
+import { RunProgress } from "./run-progress";
+import { useRole } from "./role-context";
 import { TraceTimeline } from "./trace-timeline";
 import { UsagePanel } from "./usage-panel";
 import { Card, ErrorMessage, Notice, buttonClass } from "./ui";
@@ -22,6 +24,7 @@ const SAFETY_REFRESH_MS = 15_000;
 export function RunView({ runId }: { runId: string }) {
   // Bumped when a finished run starts a follow-up round, which re-opens the ended trace stream.
   const [generation, setGeneration] = useState(0);
+  const { isAdmin } = useRole();
   const { events, state } = useRunEvents(runId, generation);
   const { data: run, error, stopped, refresh } = usePolling(() => api.getRun(runId), SAFETY_REFRESH_MS);
 
@@ -61,9 +64,10 @@ export function RunView({ runId }: { runId: string }) {
       ? `Revised plan ready. Plan review ${run.review.round} of ${run.review.max_rounds}.`
       : "";
 
-  const spent = isTerminal(run.status)
-    ? { cost: run.usage.cost_usd, tokens: run.usage.tokens_in + run.usage.tokens_out, steps: run.usage.steps }
-    : sumUsage(events);
+  const spent =
+    isTerminal(run.status) && run.usage
+      ? { cost: run.usage.cost_usd, tokens: run.usage.tokens_in + run.usage.tokens_out, steps: run.usage.steps }
+      : sumUsage(events);
   // A page whose text looks like instructions to an AI is left out before any model sees it (ADR-006).
   const excludedSources = events.filter((e) => e.type === "source_excluded").length;
   // With an "only these sites" list, a part with no sources is the list's doing: say so and say what to do (ADR-007).
@@ -163,7 +167,7 @@ export function RunView({ runId }: { runId: string }) {
           {excludedSources > 0 && (
             <Notice>
               {excludedSources} source{excludedSources === 1 ? " was" : "s were"} left out because the text looked like instructions to an
-              AI. None of it was shown to the AI. The trace lists each one with the matching text.
+              AI. None of it was shown to the AI.{isAdmin && " The trace lists each one with the matching text."}
             </Notice>
           )}
           {emptyParts > 0 && (
@@ -184,8 +188,13 @@ export function RunView({ runId }: { runId: string }) {
         </div>
         <div className="space-y-6">
           {run.result && <ClaimVerification result={run.result} />}
-          <UsagePanel spent={spent} limits={run.limits} />
-          <TraceTimeline events={events} state={state} />
+          {/* Usage and the full trace are the admin's (ADR-011); a user sees the current step in plain words. */}
+          {isAdmin && run.limits && <UsagePanel spent={spent} limits={run.limits} />}
+          {isAdmin ? (
+            <TraceTimeline events={events} state={state} />
+          ) : (
+            <RunProgress events={events} status={run.status} questions={run.plan?.sub_questions.length ?? 0} />
+          )}
         </div>
       </div>
     </>

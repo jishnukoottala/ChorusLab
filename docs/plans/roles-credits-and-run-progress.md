@@ -1,8 +1,8 @@
 # Plan: roles, credits, a business-friendly run form and a run progress screen
 
-**Status: DRAFT for owner review (2026-12-16). Nothing is built. Owner answered Q-1 to Q-19 on 2026-12-16 (section 12,
-folded into the text below) and asked for **observability before RBAC** (section 10.1). Q-12 (re-explained), Q-20 to Q-22
-are still open. No code until those are answered.**
+**Status: DRAFT for owner review (2026-12-16). Nothing is built. Owner answered Q-1 to Q-22 on 2026-12-16 (section 12,
+folded into the text below) and asked for **observability before RBAC** (section 10.1). Only Q-23 (observability option) is
+open; the owner will confirm it later.**
 Backlog rows are T-109 to T-127 (T-125 to T-127: observability, built first) in `docs/PROGRESS.md` section 5. Decision record: ADR-011 (proposed).
 Requirements: FR-23 to FR-26, BR-09 to BR-11 (proposed).
 
@@ -278,10 +278,11 @@ environment like the backend; no connection details are written in the repo.
 |---|---|
 | Add person (invite) | Email + starting credits (default 50). Validated email format; one invite per email |
 | Edit person | Change the invited email before first sign-in; change starting credits before first sign-in |
-| Delete person | See Q-20: recommended as "remove access" (disable, keep runs and ledger), with a hard delete only for a person who never signed in |
+| Deactivate / activate person | Decided Q-20: deactivating keeps the person's row, runs and ledger; they cannot sign in or call the API (403) and their running runs are cancelled. The admin can activate them again at any time (`users.disabled_at` set or cleared) |
+| Delete person | Decided Q-20: erases the person entirely: the user row, invite, runs, run events, report versions, checkpoint state and ledger entries. Irreversible, so the admin page asks for the email to be typed again. Deleting a person with a running run cancels it first. The aggregate spend ceilings still count deleted runs' cost through the rolling window only if Q-24 says so |
 | Load credits | By email: positive amount, at most `MAX_CREDIT_LOAD_USD` per entry (default 20, a typo guard), optional note. Works before the person has signed in: the amount is added to the invite's starting credits and granted on first sign-in |
 | Adjust | Negative amount with a required note (correct a mistake); never below zero |
-| Disable / re-enable | Immediate: every request from that person is 403 from the next call; in-flight runs are cancelled (Q-15) |
+| (see Deactivate above) | Immediate: every request from that person is 403 from the next call; in-flight runs are cancelled (Q-15) |
 | View | Table: email, login, joined, last active, balance, reserved, used to date, runs, write-offs; per-person ledger |
 
 Every admin action writes the ledger (or the invite row) with `actor_id`, and PR #9's `admin_audit` table if that lands first.
@@ -376,7 +377,7 @@ Next you will see the research plan and can change it before anything is searche
   repeats the check.
 - **Advanced tab stays for users** (decided Q-6, a selling point): allowed and blocked sites, validated in the form with the
   same rules as the backend's `normalise_list` (bare domain, a known public suffix, at most 20, no overlap); a full URL is
-  turned into its domain with a visible note. Whether "an actual site" also means the site must exist is Q-21.
+  turned into its domain with a visible note. **Format check only for MVP1** (decided Q-21): no lookup that the site exists.
 - Gone for users: mode, provider, the USD cap, tokens and steps, the multi-agent explanation.
 - Example chips fill the topic box, they do not submit. Validation in words ("Please write at least a few words").
 - Errors mapped: 402 credits, 422 input gate (existing readable text), 429 ceilings as "The service is busy right now. Please
@@ -425,7 +426,7 @@ Phase 0 items:
   region); a project in the US region needs `LANGFUSE_HOST=https://us.cloud.langfuse.com` on Render. Still to do: one
   verification run (its run id is the Langfuse session id). Code: tag every trace with `user_id` (`gh:<id>`, never an email or login), the run id,
   intent and `environment`; one verified live run with every agent, model call and tool call present; `docs/ARCHITECTURE.md`
-  updated. If Q-22 chooses masking, prompts and page text are masked before export.
+  updated. No masking (decided Q-22).
 - **T-126 Complete and attributable trace (pulls forward PR #9 part 0: its step-scope attribution, retry events and
   model snapshot items).** Every model and tool call carries stage and sub-question; retries are visible; the resolved model
   snapshot is recorded. This improves Langfuse and the future in-app run story at once.
@@ -461,7 +462,7 @@ trace). Its Q-1 ("only you, by numeric id") is adopted here.
 | SSE leaks internals | Projection-only stream for users; payload-key allow-list test |
 | Ledger and `runs.cost_usd` drift | Settle in the same transaction as `_finish`; a test sums debits per run against `cost_usd`; a nightly-free check on the admin page flags any run where they differ |
 | Double grant or double debit | Idempotency keys (`welcome:<user>`, `settle:<run>:<seq>`, client key on admin loads) |
-| Data retention deletes runs and refunds credit | `run_id` is `SET NULL`; balance comes from the ledger, not from runs |
+| Data retention deletes runs and refunds credit | `run_id` is `SET NULL`; balance comes from the ledger, not from runs. Deleting a person (Q-20) is different on purpose: it erases their ledger too |
 | Two app instances race on the last credits | One instance today; documented upgrade to a row lock if scaled |
 | Render cold start breaks sign-in once admit is in the path | Callback retries up to 90 s with a "waking up" page; env allowlist fallback during transition |
 | Invited email differs from the GitHub verified email | Admin page shows "invited, not signed in yet"; any verified email on the account matches, as today |
@@ -506,6 +507,10 @@ trace). Its Q-1 ("only you, by numeric id") is adopted here.
 | Q-17 | Existing invitees get the welcome credits on next sign-in; past spend not charged | **Yes** |
 | Q-18 | Admin sees other people's content on the admin page | **No: metadata only** (number of runs and cost accrued per person) |
 | Q-19 | Admin's own runs counted in credits | **No.** The admin's runs do not use credits; the owner's GitHub id is the admin (he was the only user so far) |
+| Q-12 | Keep the per-person 24 h limit (`MAX_USER_DAILY_COST_USD`, 2 USD on Render) | **Yes**, for everyone including the admin |
+| Q-20 | Delete versus deactivate | **Both.** Deactivate keeps the person in the table and the admin can activate or deactivate them; delete erases the person and their whole history |
+| Q-21 | "Real website" check | **Format only for MVP1** |
+| Q-22 | Langfuse receives full prompts (friends' topics, page text) | **OK**, full trace (region: the code default is EU; see T-125) |
 
 Note on the typical-cost wording: the owner wrote both "20 to 30 cents" and "15 to 25 credits". The plan uses 15 to 25 credits
 (the explicit form wording, and closer to the measured mean of 13 and P95 of 23); the form computes it from the cost
@@ -515,8 +520,5 @@ estimator, so it follows future measurements either way.
 
 | # | Question | Recommendation |
 |---|---|---|
-| Q-12 | **Per-person daily spending limit (re-explained).** Render, where the backend runs, holds a setting `MAX_USER_DAILY_COST_USD` = 2. It means: no single signed-in person can spend more than 2 USD (200 credits) of AI and search cost in any rolling 24 hours, across all their runs; past it, new runs are refused until older spend rolls out of the window. It exists from before credits, as a brake on a runaway or misused account. With credits, a friend can only spend what you load, so for them it only matters if you load more than 200 credits and they use it all in one day. Since your admin runs no longer use credits, it is the only per-person brake on your own account (besides the service-wide 25 USD a day and 300 USD a month). Keep it, change it, or remove it? | Keep it at 2 USD for everyone, including you; raise it in Render if it ever gets in your way |
-| Q-20 | What does "delete user" do? Hard delete removes their runs and ledger; "remove access" keeps them for history and blocks sign-in | "Remove access" by default; hard delete only for someone who never signed in |
-| Q-21 | "Real website" check on allowed sites: format only (valid domain with a known ending such as .com or .gov.uk, checked instantly), or also check that the site exists online (a lookup from the server, adds about a second)? | Format check in the form plus a server lookup when the run is created; a site that does not resolve is refused with a clear message |
-| Q-22 | Langfuse (section 10.1) receives the full prompts, which include your friends' topics and the text of web pages. The admin dashboard is metadata only (Q-18), but the Langfuse trace is complete. Is that acceptable, and which region (EU or US)? Or should topics and page text be masked in Langfuse (you then see models, timings, costs and errors but not the words)? | Full trace, EU region, tell friends their research is visible to you for debugging; revisit masking if anyone objects |
-| Q-23 | Observability option A (Langfuse now), B (build an in-app trace viewer) or C (Langfuse now, in-app KPIs later, linked per run)? | C |
+| Q-23 | Observability option A (Langfuse now), B (build an in-app trace viewer) or C (Langfuse now, in-app KPIs later, linked per run)? | C. Owner will confirm later; phase 0 (Langfuse) is the same in A and C, so it is not blocked |
+| Q-24 | (small, new from Q-20) When a person is deleted, should their past spend still count toward this month's service-wide ceiling (25 USD a day, 300 USD a month)? | Yes: keep one anonymous cost row per deleted run until it leaves the 30-day window, so deleting people cannot reopen the monthly budget |

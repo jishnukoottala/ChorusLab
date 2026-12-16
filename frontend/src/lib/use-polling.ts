@@ -19,19 +19,26 @@ export function nextDelay(intervalMs: number, failures: number): number {
   return Math.min(intervalMs * 2 ** failures, MAX_BACKOFF_MS);
 }
 
+function currentInterval<T>(interval: number | ((latest: T | null) => number), latest: T | null): number {
+  return typeof interval === "function" ? interval(latest) : interval;
+}
+
 /**
- * Run `load` now and then repeatedly while the tab is visible. Returns the latest value.
+ * Run `load` now and then repeatedly while the tab is visible. Returns the latest value. `interval` may be a
+ * function of the latest value, so a caller can poll fast only while something is still changing.
  *
  * One request at a time: the next one is scheduled only after the previous one settles, so a slow or
  * hanging API (for example a backend cold start) cannot pile up overlapping requests. Failures back off
  * exponentially, and after MAX_CONSECUTIVE_FAILURES (or one permanent 4xx) polling stops and `stopped`
  * is true; `refresh()` tries again and restarts polling.
  */
-export function usePolling<T>(load: () => Promise<T>, intervalMs: number) {
+export function usePolling<T>(load: () => Promise<T>, interval: number | ((latest: T | null) => number)) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [stopped, setStopped] = useState(false);
   const loadRef = useRef(load);
+  const intervalRef = useRef(interval);
+  const latestRef = useRef<T | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlightRef = useRef(false);
   const failuresRef = useRef(0);
@@ -41,6 +48,7 @@ export function usePolling<T>(load: () => Promise<T>, intervalMs: number) {
   const tickRef = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
     loadRef.current = load;
+    intervalRef.current = interval;
   });
 
   const clearTimer = () => {
@@ -56,6 +64,7 @@ export function usePolling<T>(load: () => Promise<T>, intervalMs: number) {
       const value = await loadRef.current();
       if (!mountedRef.current) return;
       failuresRef.current = 0;
+      latestRef.current = value;
       setData(value);
       setError(null);
     } catch (e) {
@@ -74,8 +83,8 @@ export function usePolling<T>(load: () => Promise<T>, intervalMs: number) {
       timerRef.current = null;
       if (document.visibilityState === "visible") void tickRef.current();
       // Hidden: no timer; the visibility listener resumes polling when the tab is shown again.
-    }, nextDelay(intervalMs, failuresRef.current));
-  }, [intervalMs]);
+    }, nextDelay(currentInterval(intervalRef.current, latestRef.current), failuresRef.current));
+  }, []);
   useEffect(() => {
     tickRef.current = tick;
   }, [tick]);

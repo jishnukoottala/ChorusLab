@@ -55,7 +55,15 @@ class CapacityError(ResearchTeamError):
 
 
 class SpendCeilingError(ResearchTeamError):
-    """Starting this run could push aggregate spend over a daily or monthly ceiling (T-19)."""
+    """Starting this run could push aggregate spend over a daily or monthly ceiling (T-19). The message names USD
+    amounts and settings, so it is for the admin; `user_message` is what a regular user is told (ADR-011)."""
+
+    def __init__(self, message: str, *, personal: bool = False) -> None:
+        super().__init__(message)
+        self.user_message = (
+            "You have reached today's research limit. Please try again tomorrow." if personal
+            else "The research service has reached its spending limit for now. Please try again later."
+        )
 
 
 @dataclass(frozen=True)
@@ -416,7 +424,8 @@ class RunService:
             raise SpendCeilingError(
                 f"Your personal 24-hour spend limit is reached: ${window.committed_usd:.2f} already spent or reserved, "
                 f"and this run could cost up to ${run_cap_usd:.2f}, which would exceed your ${ceiling:.2f} limit. "
-                "Lower the run's cost cap or try again later."
+                "Lower the run's cost cap or try again later.",
+                personal=True,
             )
 
     async def _require(self, run_id: str) -> RunRecord:

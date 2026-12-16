@@ -9,6 +9,7 @@ import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Literal
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -26,14 +27,26 @@ _USER_ID = re.compile(r"^gh:[0-9]{1,20}$")
 _LOGIN = re.compile(r"^[A-Za-z0-9-]{1,39}$")  # GitHub's username alphabet and length
 
 
+Role = Literal["admin", "user"]
+
+
 @dataclass(frozen=True)
 class Caller:
     """Who is calling. `owner` (a fingerprint) keys rate limits and token-mode ownership; a signed-in person also has
-    `user_id`, which is what their runs are filed under. `login` is display-only and never used to decide access."""
+    `user_id`, which is what their runs are filed under. `login` is display-only and never used to decide access.
+
+    `role` (ADR-011) is decided here, on the server, for every request: a plain API token is the owner's own key and
+    is `admin`; a signed-in person is `admin` only if their GitHub id is in `ADMIN_USER_IDS`, otherwise `user`.
+    Nothing the browser sends can change it."""
 
     owner: str
     user_id: str | None = None
     login: str | None = None
+    role: Role = "admin"
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == "admin"
 
 
 def token_fingerprint(token: str) -> str:
@@ -88,12 +101,21 @@ async def require_token(
         if not _USER_ID.fullmatch(user):
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="signed-in user missing")
         login = request.headers.get(LOGIN_HEADER, "")  # optional and cosmetic: a malformed one is just dropped
-        caller = Caller(token_fingerprint(f"user:{user}"), user, login if _LOGIN.fullmatch(login) else None)
+        role: Role = "admin" if user in settings.admin_user_ids else "user"
+        caller = Caller(token_fingerprint(f"user:{user}"), user, login if _LOGIN.fullmatch(login) else None, role)
     else:  # an ordinary token: any user or login header is ignored, only the sign-in server may name a person
         caller = Caller(token_fingerprint(presented.decode()))
+    request.state.caller = caller  # error handlers word some messages by role (ADR-011)
     limiter: KeyedRateLimiter = request.app.state.request_limiter
     if (wait := limiter.try_acquire(caller.owner)) > 0:
         raise _rate_limited(wait, "request")
+    return caller
+
+
+async def require_admin(caller: Caller = Depends(require_token)) -> Caller:
+    """Admin-only routes (ADR-011). A regular user gets 403: the route exists, but not for them."""
+    if not caller.is_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="This is only available to the admin.")
     return caller
 
 

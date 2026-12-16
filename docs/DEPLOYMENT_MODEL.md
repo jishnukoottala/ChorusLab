@@ -45,7 +45,8 @@ same Render API, so a preview should not be used for destructive testing.
    (`sqlalchemy_database_url` and `psycopg_dsn` in `config.py`).
 2. **Render.** New > Blueprint, pick this repository. Render reads `render.yaml` and asks for every `sync: false`
    value: `DATABASE_URL` (step 1), `PROXY_TOKENS` (generate with
-   `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`), the LLM keys you have, `TAVILY_API_KEY`, and
+   `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`), `ADMIN_USER_IDS` (`gh:` plus your numeric GitHub
+   account id; without it you sign in as a regular user, ADR-011), the LLM keys you have, `TAVILY_API_KEY`, and
    optionally the Langfuse keys. Leave `API_TOKENS` unset: in production only the sign-in server calls the API.
    Wait for the first deploy and check `https://<service>.onrender.com/healthz`.
 3. **GitHub OAuth app.** Callback URL `https://<your-vercel-domain>/api/auth/github/callback`.

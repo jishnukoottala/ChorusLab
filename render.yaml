@@ -26,6 +26,9 @@ services:
       # Same value as BACKEND_PROXY_TOKEN on Vercel. API_TOKENS stays unset: only the sign-in server calls the API.
       - key: PROXY_TOKENS
         sync: false
+      # gh:<numeric GitHub id> of the admin (ADR-011). Unset = every signed-in person is a regular user.
+      - key: ADMIN_USER_IDS
+        sync: false
       - key: LLM_PROVIDER_ORDER
         value: openai,anthropic,gemini  # a provider without a key is skipped
       - key: OPENAI_API_KEY

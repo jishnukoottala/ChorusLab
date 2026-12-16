@@ -1,6 +1,6 @@
 # ADR-011: Two roles from an env list, credits as a per-person ledger on top of the existing reserve-and-settle rule
 
-- **Status:** Proposed (2026-12-16). Owner answered Q-1 to Q-10 the same day (role source, unit, two roles only, 403 on
+- **Status:** Proposed (2026-12-16). Owner answered Q-1 to Q-19 the same day and asked for observability (Langfuse, T-125 to T-127) before roles (role source, unit, two roles only, 403 on
   technical fields, 10 to 30 credit budget per run); the rest of `docs/plans/roles-credits-and-run-progress.md` section 12 is open.
 - **Date:** 2026-12-16
 - **Deciders:** Jishnu (owner), with the engineering assistant

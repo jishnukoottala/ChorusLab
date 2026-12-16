@@ -1,8 +1,9 @@
 # Plan: roles, credits, a business-friendly run form and a run progress screen
 
-**Status: DRAFT for owner review (2026-12-16). Nothing is built. Owner answered Q-1 to Q-10 on 2026-12-16 (section 12,
-folded into the text below); Q-11 onwards are still open. No code until those are answered.**
-Backlog rows are T-109 to T-124 in `docs/PROGRESS.md` section 5. Decision record: ADR-011 (proposed).
+**Status: DRAFT for owner review (2026-12-16). Nothing is built. Owner answered Q-1 to Q-19 on 2026-12-16 (section 12,
+folded into the text below) and asked for **observability before RBAC** (section 10.1). Q-12 (re-explained), Q-20 to Q-22
+are still open. No code until those are answered.**
+Backlog rows are T-109 to T-127 (T-125 to T-127: observability, built first) in `docs/PROGRESS.md` section 5. Decision record: ADR-011 (proposed).
 Requirements: FR-23 to FR-26, BR-09 to BR-11 (proposed).
 
 Numbering note: open docs PRs #8 (search failover) and #9 (run story and admin dashboard) both claim ADR-010 and T-95 onwards.
@@ -397,11 +398,45 @@ USD view. ADR-008 and ADR-009 are not edited (house rule); ADR-011 records the c
 
 ## 10. Delivery order
 
-Gate for inviting more people: phases 1 and 2 done, plus `scripts/people.py` from T-116 (direct database edits are acceptable
+### 10.1 Observability first (owner, 2026-12-16)
+
+The owner wants, before RBAC, an admin-only way to trace each request end to end with the complete trace.
+
+**What exists (verified 2026-12-16):** Langfuse is already wired in code (`observability/tracing.py`, used by `service.py`,
+`graph/builder.py`, `llm/gateway.py`, `tools/instrument.py`). With keys set, every run becomes a Langfuse session (session id =
+run id) with a span per agent step, a `generation` per model call (prompt input, output up to 4,000 characters, model, provider,
+tokens, cost, errors) and a `tool` observation per search and page fetch (query or URL, result). It is off in production
+only because `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` are not set on Render (T-41, never verified live). The in-app
+alternative is PR #9 (`docs/plans/run-story-and-admin-dashboard.md`): its part 0 instrumentation and run story are not built.
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Langfuse Cloud (turn on what is built)** | Complete per-request trace today with almost no code: prompts, outputs, models, tokens, cost, latency, errors, nested by agent. Admin-only by construction: only the owner has the Langfuse account (no RBAC needed first). Free Hobby plan: 50k units a month (one unit per trace, observation or score), 30 days of history, 2 seats (langfuse.com/pricing, checked 2026-12-16). A run is roughly 100 observations, so about 500 runs a month fit | Prompts carry the friends' topics and fetched page text to a third party (choose the EU or US region); 30-day history on the free plan; not inside the app |
+| B. In-app admin trace viewer (PR #9 run story, admin level, for every user's run) | Data stays in our database; one place | Needs the admin check (RBAC) first, the instrumentation, a viewer UI and storage of prompts we do not keep today: weeks of work, duplicates Langfuse |
+| C. Both, staged | Langfuse now for the deep trace; in-app later for the KPIs and the run story | Two places to look (mitigated by a deep link per run) |
+
+**Recommendation: C, staged.** Phase 0 turns Langfuse on and makes its traces complete and attributable; the in-app admin
+dashboard of PR #9 keeps the KPIs and links each run to its Langfuse session instead of re-building a trace viewer.
+
+Phase 0 items:
+- **T-125 Langfuse live (extends T-41).** Owner action: create a Langfuse Cloud project (Hobby) and add its two keys and host to
+  Render (values never in the repo). Code: tag every trace with `user_id` (`gh:<id>`, never an email or login), the run id,
+  intent and `environment`; one verified live run with every agent, model call and tool call present; `docs/ARCHITECTURE.md`
+  updated. If Q-22 chooses masking, prompts and page text are masked before export.
+- **T-126 Complete and attributable trace (pulls forward PR #9 part 0: its step-scope attribution, retry events and
+  model snapshot items).** Every model and tool call carries stage and sub-question; retries are visible; the resolved model
+  snapshot is recorded. This improves Langfuse and the future in-app run story at once.
+- **T-127 Admin deep link.** On the run page, an admin sees "Open trace in Langfuse" for any run (built with phase 1's admin
+  check; until then it is the owner's own runs only).
+
+### 10.2 Phases
+
+Gate for inviting more people: phase 0, phases 1 and 2 done, plus `scripts/people.py` from T-116 (direct database edits are acceptable
 for the MVP, owner 2026-12-16); the admin page (T-117) and phase 4 strongly preferred.
 
 | Phase | Items | Why this order |
 |---|---|---|
+| **0. Observability** | T-125 Langfuse live, T-126 complete and attributable trace, T-127 admin deep link (after T-109) | Owner's order: see every request end to end before adding roles |
 | **1. Roles and redaction** | T-109 `ADMIN_USER_IDS`, `Caller.role`, `require_admin`, `/api/me`; T-110 role-aware `RunOut`, system status admin-only, `create_run` refusals; T-111 SSE: users get no raw events (temporary: run status only, until T-120); T-112 frontend: hide technical UI by role, BFF proxy allow-list | Closes every leak first; small, no migration |
 | **2. Credits** | T-113 migration (`credit_ledger`, `invites`, `users.email`, `users.disabled_at`, `runs.credits_settled_micro`) and backfill; T-114 ledger service (reserve, settle, refund, write-off) wired into create, approve, revise, resume, follow-up, finish; 402 errors; T-115 `POST /api/auth/admit` and invite matching, welcome grant | Money must be right before more people arrive |
 | **3. Admin people page** | T-116 admin API (invite, load, adjust, disable, ledger); T-117 `/admin/people` UI | Lets the owner invite and top up without touching Vercel |
@@ -450,7 +485,7 @@ trace). Its Q-1 ("only you, by numeric id") is adopted here.
 
 | # | Question | Decision |
 |---|---|---|
-| Q-1 | Admin role from `ADMIN_USER_IDS` only? | **Yes.** One admin, one GitHub id, no "make admin" feature for now |
+| Q-1 | Admin role from `ADMIN_USER_IDS` only? | **Yes.** One admin, one GitHub id (the owner's), no "make admin" feature for now |
 | Q-2 | Credit unit | **1 credit = 1 US cent.** Users never see USD. The form says "A typical run uses 15 to 25 credits" so people can plan |
 | Q-3 | A third "operator" role for API tokens? | **No third role.** Only admin and user. In plain words: an API token is not a person, it is the key the evaluation harness, the automated tests and the token sign-in screen use instead of GitHub sign-in. Only the owner holds those keys, so a token is treated as the admin (full view, no credits). Closed unless the owner objects |
 | Q-4 | Technical fields in a user's request | **403.** A user request must not contain `mode` (or the provider, plan-review flag or USD limits); a tampered request is refused by the backend, which knows the role from the signed session, not from the browser. Users do have their own budget field (`credit_cap`), a selling point |
@@ -460,9 +495,14 @@ trace). Its Q-1 ("only you, by numeric id") is adopted here.
 | Q-8 | Show users their credits | **Yes:** balance everywhere, and the credits each run used |
 | Q-9 | Charging rules | **Yes to all:** failed runs refunded; cancelled, expired and rejected charged at actual cost; overshoot past zero absorbed |
 | Q-10 | Expiry | **No expiry or reset in v1** |
-
-Also decided in the same message (Q-14): the invite list moves into the database; the admin portal adds, edits and deletes people;
-direct database edits are acceptable for the first MVP (section 6).
+| Q-11 | User sees the admin's note on a credit load | **No** |
+| Q-13 | "Request more credits" button or email | **No**, nothing: invitees are the owner's friends and the owner loads credits from the backend (`scripts/people.py` or the database); the admin page's load form is a later convenience |
+| Q-14 | Invite list in the database | **Yes**; admin adds, edits and deletes people; direct database edits acceptable for the MVP |
+| Q-15 | Admin can disable a person | **Yes.** Assumed with it: the person's running runs are cancelled at once (the recommendation); say if not |
+| Q-16 | Form layout | **Single page** for v1 |
+| Q-17 | Existing invitees get the welcome credits on next sign-in; past spend not charged | **Yes** |
+| Q-18 | Admin sees other people's content on the admin page | **No: metadata only** (number of runs and cost accrued per person) |
+| Q-19 | Admin's own runs counted in credits | **No.** The admin's runs do not use credits; the owner's GitHub id is the admin (he was the only user so far) |
 
 Note on the typical-cost wording: the owner wrote both "20 to 30 cents" and "15 to 25 credits". The plan uses 15 to 25 credits
 (the explicit form wording, and closer to the measured mean of 13 and P95 of 23); the form computes it from the cost
@@ -472,13 +512,8 @@ estimator, so it follows future measurements either way.
 
 | # | Question | Recommendation |
 |---|---|---|
-| Q-11 | Should a user see the admin's note on a credit load ("Top-up for the pilot")? | No; notes are for the admin |
-| Q-12 | Keep the per-person 24 h ceiling (2 USD on Render) alongside credits? | Keep; it limits bursts, including yours |
-| Q-13 | "Request more credits" button for users in v1? | No; "ask the admin" text only. Later: an email to you |
-| Q-15 | Disabling (or deleting) a person: cancel their running runs immediately? | Yes |
-| Q-16 | New-run form: single page with collapsed "Add details" and "Advanced", or a step-by-step wizard? | Single page |
-| Q-17 | Existing invited people (already in the env list): give them the 50 welcome credits on their next sign-in, and is past spend excluded? | Yes; past runs are marked settled by the migration, nobody is charged retroactively |
-| Q-18 | Should the admin see other people's topics and reports on the admin page? | No, metadata only (same as PR #9's Q-2) |
-| Q-19 | Should your own runs as admin be counted in credits too, or stay uncounted (only the spend ceilings apply)? | Uncounted; the ceilings already protect your wallet |
+| Q-12 | **Per-person daily spending limit (re-explained).** Render, where the backend runs, holds a setting `MAX_USER_DAILY_COST_USD` = 2. It means: no single signed-in person can spend more than 2 USD (200 credits) of AI and search cost in any rolling 24 hours, across all their runs; past it, new runs are refused until older spend rolls out of the window. It exists from before credits, as a brake on a runaway or misused account. With credits, a friend can only spend what you load, so for them it only matters if you load more than 200 credits and they use it all in one day. Since your admin runs no longer use credits, it is the only per-person brake on your own account (besides the service-wide 25 USD a day and 300 USD a month). Keep it, change it, or remove it? | Keep it at 2 USD for everyone, including you; raise it in Render if it ever gets in your way |
 | Q-20 | What does "delete user" do? Hard delete removes their runs and ledger; "remove access" keeps them for history and blocks sign-in | "Remove access" by default; hard delete only for someone who never signed in |
 | Q-21 | "Real website" check on allowed sites: format only (valid domain with a known ending such as .com or .gov.uk, checked instantly), or also check that the site exists online (a lookup from the server, adds about a second)? | Format check in the form plus a server lookup when the run is created; a site that does not resolve is refused with a clear message |
+| Q-22 | Langfuse (section 10.1) receives the full prompts, which include your friends' topics and the text of web pages. The admin dashboard is metadata only (Q-18), but the Langfuse trace is complete. Is that acceptable, and which region (EU or US)? Or should topics and page text be masked in Langfuse (you then see models, timings, costs and errors but not the words)? | Full trace, EU region, tell friends their research is visible to you for debugging; revisit masking if anyone objects |
+| Q-23 | Observability option A (Langfuse now), B (build an in-app trace viewer) or C (Langfuse now, in-app KPIs later, linked per run)? | C |

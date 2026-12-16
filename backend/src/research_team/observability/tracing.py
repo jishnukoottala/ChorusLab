@@ -31,7 +31,9 @@ class Tracer(Protocol):
         metadata: dict[str, Any] | None = None,
     ) -> AbstractContextManager[Observation]: ...
 
-    def run_scope(self, run_id: str, mode: str) -> AbstractContextManager[Any]: ...
+    def run_scope(
+        self, run_id: str, mode: str, *, user_id: str | None = None, intent: str | None = None
+    ) -> AbstractContextManager[Any]: ...
 
     def score(self, run_id: str, name: str, value: float, comment: str | None = None) -> None: ...
 
@@ -48,7 +50,9 @@ class NoopTracer:
     def observe(self, name: str, **_: Any) -> Iterator[Observation]:
         yield _NoopObservation()
 
-    def run_scope(self, run_id: str, mode: str) -> AbstractContextManager[Any]:
+    def run_scope(
+        self, run_id: str, mode: str, *, user_id: str | None = None, intent: str | None = None
+    ) -> AbstractContextManager[Any]:
         return nullcontext()
 
     def score(self, run_id: str, name: str, value: float, comment: str | None = None) -> None:
@@ -80,12 +84,17 @@ class LangfuseTracer:
             kwargs["model"] = model
         return self._client.start_as_current_observation(**kwargs)
 
-    def run_scope(self, run_id: str, mode: str) -> AbstractContextManager[Any]:
+    def run_scope(
+        self, run_id: str, mode: str, *, user_id: str | None = None, intent: str | None = None
+    ) -> AbstractContextManager[Any]:
         from langfuse import propagate_attributes
 
-        # session_id groups every trace of a run (incl. resumes) in the Langfuse UI.
+        # session_id groups every trace of a run (incl. resumes) in the Langfuse UI. user_id is the stable GitHub id
+        # ("gh:<number>"), never an email or a login, so traces can be filtered by person (T-125).
+        tags = [f"mode:{mode}"] + ([f"intent:{intent}"] if intent else [])
         return propagate_attributes(
-            session_id=run_id, trace_name="research-run", tags=[f"mode:{mode}"]
+            session_id=run_id, user_id=user_id, trace_name="research-run", tags=tags,
+            metadata={"run_id": run_id, "mode": mode, **({"intent": intent} if intent else {})},
         )
 
     def score(self, run_id: str, name: str, value: float, comment: str | None = None) -> None:

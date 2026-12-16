@@ -106,6 +106,14 @@ sequenceDiagram
 4. **Events.** Every step emits a `TraceEvent` through the `RunContext`. `events.py` stores it with
    a per-run sequence number and fans it out to live subscribers. The SSE route replays stored
    events after `Last-Event-ID`, then streams live ones, so a reconnecting client misses nothing.
+   **Attribution (T-126, 2026-12-16):** each graph node opens a `step_scope` (`core/scope.py`, a `ContextVar`
+   copied into every asyncio task) holding stage, plan question, revision and follow-up round. The gateway and the
+   tool instrument stamp it on every `llm_call`, `llm_retry`, `llm_failover` and `tool_call` event and on the Langfuse
+   observation, so parallel researchers' calls can be told apart. `llm_call` also records `resolved_model` (the
+   snapshot that answered, T-39); `node_finished` records `duration_ms`. Single-agent runs use one `single_agent` scope.
+   **Langfuse (T-125):** with `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` set (host `LANGFUSE_HOST`, default the EU
+   cloud), each run is a Langfuse session (session id = run id) tagged with `user_id` (`gh:<id>`, never an email),
+   `mode:` and `intent:` tags; prompts and outputs are exported in full (owner decision, roles plan Q-22).
 
 ### Authentication: what the API token is and how it flows
 

@@ -26,6 +26,7 @@ from research_team.core.circuit_breaker import CircuitBreaker
 from research_team.core.context import RunContext, TraceEvent
 from research_team.core.rate_limit import TokenBucket
 from research_team.core.retry import retry_async
+from research_team.core.scope import scope_fields
 from research_team.llm.base import (
     AllProvidersFailedError,
     LLMProvider,
@@ -139,6 +140,7 @@ class LLMGateway:
                         "to": chain[index + 1][0].provider.name,
                         "error_kind": err.kind,
                         "error": str(err)[:500],
+                        **scope_fields(),
                     },
                 ))
         raise AllProvidersFailedError(errors)
@@ -165,6 +167,7 @@ class LLMGateway:
             retry_after=lambda exc: exc.retry_after if isinstance(exc, ProviderError) else None,
             base_delay=self._policy.retry_base_delay,
             max_delay=self._policy.retry_max_delay,
+            on_retry=lambda attempt, exc, delay: self._emit_retry(ctx, request, slot, model, attempt, exc, delay),
         )
         responses = [response]
         parsed: BaseModel | None = None
@@ -193,6 +196,18 @@ class LLMGateway:
             cost_usd=self._pricing.cost(model, tokens_in, tokens_out),
         )
 
+    async def _emit_retry(
+        self, ctx: RunContext | None, request: LLMRequest, slot: _ProviderSlot, model: str,
+        attempt: int, exc: BaseException, delay: float,
+    ) -> None:
+        """A transient failure that will be retried on the same provider (T-129): visible in the trace."""
+        if ctx is None:
+            return
+        await ctx.emit(TraceEvent(type="llm_retry", agent="gateway", payload={
+            "purpose": request.purpose, "provider": slot.provider.name, "model": model, "attempt": attempt,
+            "error_kind": exc.kind if isinstance(exc, ProviderError) else type(exc).__name__,
+            "error": str(exc)[:500], "wait_ms": round(delay * 1000), **scope_fields()}))
+
     async def _invoke(
         self, slot: _ProviderSlot, model: str, request: LLMRequest, ctx: RunContext | None
     ) -> ProviderResponse:
@@ -208,7 +223,7 @@ class LLMGateway:
         tokens_in = tokens_out = 0
         with self._tracer.observe(
             request.purpose, as_type="generation", model=model,
-            input=_trace_input(request), metadata={"provider": name},
+            input=_trace_input(request), metadata={"provider": name, **scope_fields()},
         ) as observation:
             try:
                 await slot.limiter.acquire()
@@ -239,8 +254,11 @@ class LLMGateway:
             await ctx.emit(TraceEvent(
                 type="llm_call",
                 agent=request.purpose.split(".", 1)[0],
+                # `model` is what we asked for (an alias such as gpt-4.1); `resolved_model` is the snapshot that
+                # answered (T-39), as the provider reported it.
                 payload={"purpose": request.purpose, "provider": name, "model": model,
-                         "latency_ms": round(response.latency_ms)},
+                         "resolved_model": response.model or model, "latency_ms": round(response.latency_ms),
+                         **scope_fields()},
                 tokens_in=tokens_in,
                 tokens_out=tokens_out,
                 cost_usd=cost,

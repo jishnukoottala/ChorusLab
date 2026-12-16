@@ -18,6 +18,10 @@ const SAFE_SEGMENT = /^[A-Za-z0-9._-]+$/;
 const FORWARD_REQUEST_HEADERS = ["content-type", "accept", "last-event-id"];
 const FORWARD_RESPONSE_HEADERS = ["content-type", "content-disposition", "retry-after", "x-request-id"];
 
+// Plain JSON calls get a deadline so a sleeping or hung API (Render free plan cold start) answers with a clear
+// 504 instead of holding the function until Vercel cuts it off. The SSE trace is long-lived and has none.
+const REQUEST_TIMEOUT_MS = 25_000;
+
 type Context = { params: Promise<{ path: string[] }> };
 
 function isSafePath(path: string[]): boolean {
@@ -48,16 +52,25 @@ async function forward(request: NextRequest, context: Context): Promise<Response
     if (value) headers.set(name, value);
   }
 
+  const isStream = path[path.length - 1] === "events";
+  const signal = isStream ? request.signal : AbortSignal.any([request.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
+
   let upstream: Response;
   try {
     upstream = await fetch(url, {
       method: request.method,
       headers,
       body: request.method === "GET" ? undefined : await request.text(),
-      signal: request.signal,
+      signal,
       cache: "no-store",
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      return Response.json(
+        { detail: "The research API did not answer in time. It may be starting up; try again in a minute." },
+        { status: 504 },
+      );
+    }
     return Response.json({ detail: "The API is unreachable." }, { status: 502 });
   }
 

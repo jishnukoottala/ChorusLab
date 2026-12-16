@@ -176,3 +176,18 @@ test("an API that predates the spend ceilings does not break the dashboard", asy
   // The dashboard polls the status; a poll still in the handler when the test ends would fail on a disposed response.
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
+
+test("a sleeping API shows a clear error and the runs list backs off instead of looping", async ({ page }) => {
+  // The API behind the proxy is down (Render free plan cold start): every list call times out at the gateway.
+  let calls = 0;
+  await page.route("**/api/backend/runs?limit=50", async (route) => {
+    calls += 1;
+    await route.fulfill({ status: 504, contentType: "text/plain", body: "An error occurred with your deployment" });
+  });
+  await page.goto("/");
+  await expect(page.getByText(/Could not load runs: The research API is not responding \(504\)/)).toBeVisible();
+
+  // Healthy polling is every 5 s; after one failure the next try waits 10 s, so 8 s later there is still one call.
+  await page.waitForTimeout(8_000);
+  expect(calls).toBe(1);
+});

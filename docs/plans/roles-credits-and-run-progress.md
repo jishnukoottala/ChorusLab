@@ -419,8 +419,11 @@ alternative is PR #9 (`docs/plans/run-story-and-admin-dashboard.md`): its part 0
 dashboard of PR #9 keeps the KPIs and links each run to its Langfuse session instead of re-building a trace viewer.
 
 Phase 0 items:
-- **T-125 Langfuse live (extends T-41).** Owner action: create a Langfuse Cloud project (Hobby) and add its two keys and host to
-  Render (values never in the repo). Code: tag every trace with `user_id` (`gh:<id>`, never an email or login), the run id,
+- **T-125 Langfuse live (extends T-41).** Owner action: create a Langfuse Cloud project (Hobby) and add its keys to Render
+  (values never in the repo). **Done by the owner 2026-12-16** (project created, `LANGFUSE_PUBLIC_KEY` and
+  `LANGFUSE_SECRET_KEY` set on Render). The code also reads `LANGFUSE_HOST`, default `https://cloud.langfuse.com` (the EU
+  region); a project in the US region needs `LANGFUSE_HOST=https://us.cloud.langfuse.com` on Render. Still to do: one
+  verification run (its run id is the Langfuse session id). Code: tag every trace with `user_id` (`gh:<id>`, never an email or login), the run id,
   intent and `environment`; one verified live run with every agent, model call and tool call present; `docs/ARCHITECTURE.md`
   updated. If Q-22 chooses masking, prompts and page text are masked before export.
 - **T-126 Complete and attributable trace (pulls forward PR #9 part 0: its step-scope attribution, retry events and

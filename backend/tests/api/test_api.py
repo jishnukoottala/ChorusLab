@@ -26,6 +26,7 @@ async def test_health_and_readiness(make_api: ApiFactory) -> None:
     assert (await anonymous.get("/healthz")).json() == {"status": "ok"}
     ready = (await anonymous.get("/readyz")).json()
     assert ready["ready"] is True and ready["checks"]["llm_providers"] == ["openai"]
+    assert ready["checks"]["database_backend"] in {"sqlite", "postgres"}
 
 
 async def test_a_deployment_with_only_proxy_tokens_is_ready(make_api: ApiFactory) -> None:

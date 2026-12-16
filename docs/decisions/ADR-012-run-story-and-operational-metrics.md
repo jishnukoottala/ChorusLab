@@ -1,4 +1,4 @@
-# ADR-010: Run story from attributed events; operational metrics in our own database; admin by user id
+# ADR-012: Run story from attributed events; operational metrics in our own database; admin by user id
 
 - **Status:** Proposed on 2026-12-14. Waits on the owner's answers in `docs/plans/run-story-and-admin-dashboard.md` section 11.
 - **Date:** 2026-12-14

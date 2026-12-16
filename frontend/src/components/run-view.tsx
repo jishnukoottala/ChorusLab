@@ -15,7 +15,7 @@ import { ReportVersions } from "./report-versions";
 import { RunHeader } from "./run-header";
 import { TraceTimeline } from "./trace-timeline";
 import { UsagePanel } from "./usage-panel";
-import { Card, ErrorMessage, Notice } from "./ui";
+import { Card, ErrorMessage, Notice, buttonClass } from "./ui";
 
 const SAFETY_REFRESH_MS = 15_000;
 
@@ -23,7 +23,7 @@ export function RunView({ runId }: { runId: string }) {
   // Bumped when a finished run starts a follow-up round, which re-opens the ended trace stream.
   const [generation, setGeneration] = useState(0);
   const { events, state } = useRunEvents(runId, generation);
-  const { data: run, error, refresh } = usePolling(() => api.getRun(runId), SAFETY_REFRESH_MS);
+  const { data: run, error, stopped, refresh } = usePolling(() => api.getRun(runId), SAFETY_REFRESH_MS);
 
   // Re-fetch the run whenever the trace reports something that changes what we display.
   const milestoneSeq = useMemo(() => events.findLast(isMilestone)?.seq ?? 0, [events]);
@@ -39,6 +39,11 @@ export function RunView({ runId }: { runId: string }) {
     return (
       <>
         <ErrorMessage>Could not load this run: {error.message}</ErrorMessage>
+        {stopped && (
+          <button type="button" onClick={() => void refresh()} className={`${buttonClass("secondary")} mt-2`}>
+            Try again
+          </button>
+        )}
         <p className="mt-4"><Link href="/" className="text-primary underline">Back to all runs</Link></p>
       </>
     );

@@ -176,3 +176,34 @@ test("an API that predates the spend ceilings does not break the dashboard", asy
   // The dashboard polls the status; a poll still in the handler when the test ends would fail on a disposed response.
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
+
+test("a sleeping API shows a clear error and the runs list backs off instead of looping", async ({ page }) => {
+  // The API behind the proxy is down (Render free plan cold start): every list call times out at the gateway.
+  let calls = 0;
+  await page.route("**/api/backend/runs?limit=50", async (route) => {
+    calls += 1;
+    await route.fulfill({ status: 504, contentType: "text/plain", body: "An error occurred with your deployment" });
+  });
+  await page.goto("/");
+  await expect(page.getByText(/Could not load runs: The research backend is unavailable \(504\)/)).toBeVisible();
+
+  // Healthy polling is every 5 s; after one failure the next try waits 10 s, so 8 s later there is still one call.
+  await page.waitForTimeout(8_000);
+  expect(calls).toBe(1);
+});
+
+test("an idle runs list is not re-requested every few seconds", async ({ page }) => {
+  // No listed run is pending or running, so the list refreshes about once a minute, not every 5 s.
+  await page.route("**/api/backend/runs?limit=50", (route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify({ items: [], total: 0, limit: 50, offset: 0 }) }),
+  );
+  const calls: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/backend/runs?limit=50")) calls.push(request.url());
+  });
+  await page.goto("/");
+  await expect(page.getByText("No runs yet. Start one on the left.")).toBeVisible();
+  await page.waitForTimeout(8_000);
+  expect(calls).toHaveLength(1);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});

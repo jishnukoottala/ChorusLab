@@ -32,7 +32,7 @@ Do NOT scan the repo or read whole docs to orient. Development spans many sessio
 | Plan review, approval, re-plan, expiry (T-69 to T-76) | `docs/plans/plan-review.md`, ADR-008 |
 | Report check, intent, exports, "not what I needed" follow-ups (T-77 to T-94; follow-ups T-77 to T-81, report check T-82 to T-86 and intent/exports T-89 to T-92 built; T-87 waits on owner labels, T-93 PowerPoint deferred) | `docs/plans/report-trust-and-intent.md`, ADR-009 |
 | Search control, Tavily, domain lists, content policy, prompt-injection gate (T-60 to T-68) | `docs/plans/search-control-and-input-hardening.md`, `config/content_policy.yaml`, ADR-006, ADR-007 |
-| Run story (readable trace), admin dashboard, KPIs (T-95 to T-108, draft awaiting owner answers) | `docs/plans/run-story-and-admin-dashboard.md`, ADR-010 (proposed) |
+| Run story (readable trace), admin dashboard, KPIs (T-128 to T-141, draft awaiting owner answers) | `docs/plans/run-story-and-admin-dashboard.md`, ADR-012 (proposed) |
 
 Refresh "Where the project stands" below whenever a session changes the state (same commit as `PROGRESS.md`).
 
@@ -160,6 +160,8 @@ docs/           see "Read in this order"
 - `DATABASE_URL` may be any Postgres spelling (`postgres://`, `postgresql://`, with libpq `sslmode`): `config.py` turns it into the
   asyncpg URL (`ssl=`, no `channel_binding`) and `settings.checkpoint_dsn` gives psycopg its form. Use Neon's direct host, not `-pooler`.
   `DATABASE_URL_UNPOOLED` (written by `neon init`/`neon deploy` into `.env`) wins over `DATABASE_URL` when both are set.
+  With neither set the API falls back to SQLite; on Render that file is wiped at every restart, so `REQUIRE_POSTGRES=true`
+  (in `render.yaml`) makes it refuse to start instead. `/readyz` reports `database_backend` (`postgres` or `sqlite`).
   The repo is linked to a Neon project (its id is in the git-ignored `.neon`; `neon.ts` is the branch policy). Local
   `.env` points at the Neon `dev` branch (created 2026-12-08, expires 2026-12-15 per `neon.ts`; recreate with
   `neon checkout dev --create`). The `production` branch is Render's: never point local `.env` or a migration at it.

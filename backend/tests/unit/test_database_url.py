@@ -54,3 +54,14 @@ def test_no_url_means_local_sqlite(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DATABASE_URL_UNPOOLED", raising=False)
     monkeypatch.delenv("DATABASE_URL", raising=False)
     assert Settings(_env_file=None).is_sqlite  # type: ignore[call-arg]
+
+
+def test_a_host_that_requires_postgres_refuses_to_start_on_sqlite(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Render's disk is wiped on restart: a silent SQLite fallback there made runs appear and then vanish."""
+    monkeypatch.delenv("DATABASE_URL_UNPOOLED", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("REQUIRE_POSTGRES", "true")
+    with pytest.raises(ValueError, match="REQUIRE_POSTGRES"):
+        Settings(_env_file=None)  # type: ignore[call-arg]
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@db/app")
+    assert not Settings(_env_file=None).is_sqlite  # type: ignore[call-arg]

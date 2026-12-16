@@ -1,7 +1,7 @@
 # Plan: a readable run story and an admin dashboard with operational KPIs
 
 **Status: DRAFT for owner review (2026-12-14). Nothing is built. No code until the owner answers section 11.**
-Backlog rows are T-95 to T-108 in `docs/PROGRESS.md` section 5. Decision record: ADR-010 (proposed).
+Backlog rows are T-128 to T-141 in `docs/PROGRESS.md` section 5. Decision record: ADR-012 (proposed).
 Requirements: FR-21, FR-22 (proposed).
 
 ---
@@ -9,7 +9,7 @@ Requirements: FR-21, FR-22 (proposed).
 ## 1. How to resume (read this first)
 
 1. Read section 11 (open questions). Each has a recommendation; the build follows the recommendation unless the owner
-   chose otherwise. Record the answers in section 11 and flip ADR-010 to Accepted in the same commit.
+   chose otherwise. Record the answers in section 11 and flip ADR-012 to Accepted in the same commit.
 2. Build in the order of section 9. Part 0 (instrumentation) goes first: both the run story and the dashboard read it.
 3. Orient: `git log --oneline -5`, `grep -n "T-9[5-9]\|T-10[0-8]" docs/PROGRESS.md`, this file, then
    `core/context.py` (TraceEvent), `llm/gateway.py` (llm_call, llm_failover), `tools/instrument.py` (tool_call),
@@ -164,28 +164,28 @@ computed from now; "New data" says what part 0 or part B must add.
 | Plan approval rate | runs that left plan review approved / runs that entered review | `plan_approved`, `plan_expired`, `awaiting_approval` events | none |
 | Mean review rounds | average plan rounds before approval | `plan_revised` events | none |
 | Follow-up usage | runs with at least one follow-up / finished runs; rounds per run | `report_versions.trigger` | none |
-| Downloads | downloads per format | none | download counter (T-104) |
+| Downloads | downloads per format | none | download counter (T-137) |
 
 **Reliability**
 
 | KPI | Definition | Source today | New data |
 |---|---|---|---|
 | Run success rate | `completed` / (all terminal runs); also failed, budget_exceeded, cancelled, interrupted rates | `runs.status` | none |
-| Top failure reasons | failed runs grouped by error class | `runs.error` (free text) | an `error_kind` column (T-98) |
+| Top failure reasons | failed runs grouped by error class | `runs.error` (free text) | an `error_kind` column (T-131) |
 | Researcher failure rate | `agent_error` events / questions researched | events | none |
 | Empty-question rate | questions with 0 sources / questions researched | `research_notes.sources == 0` | none |
-| LLM error rate per provider | failed attempts / attempts, per provider and model | `llm_failover` only (final failures) | `llm_retry` and per-call rows (T-95, T-96) |
+| LLM error rate per provider | failed attempts / attempts, per provider and model | `llm_failover` only (final failures) | `llm_retry` and per-call rows (T-128, T-129) |
 | Failover rate | runs with at least one `llm_failover` / runs; failovers per 100 calls | events | none |
 | Search error rate | `tool_call` with `ok=false` / searches, per tool | events | none |
-| Resume success | resumed runs that completed / resumed runs | none | `run_resumed` event (T-98) |
+| Resume success | resumed runs that completed / resumed runs | none | `run_resumed` event (T-131) |
 
 **Speed** (P50 and P95)
 
 | KPI | Definition | Source today | New data |
 |---|---|---|---|
-| Run time | `finished_at - created_at`, excluding time waiting for the person's approval | runs, approval events | approval wait recorded (T-98) |
+| Run time | `finished_at - created_at`, excluding time waiting for the person's approval | runs, approval events | approval wait recorded (T-131) |
 | Time to first plan | `plan_created.ts - run_started.ts` | events | none |
-| Stage time | per stage: plan, research (fan-out wall time), per question, write, critic, revision, report check | `node_started`/`node_finished` pairs (ambiguous for parallel nodes) | `duration_ms` and scope (T-95) |
+| Stage time | per stage: plan, research (fan-out wall time), per question, write, critic, revision, report check | `node_started`/`node_finished` pairs (ambiguous for parallel nodes) | `duration_ms` and scope (T-128) |
 | Model latency | `llm_call.latency_ms` by provider, model, purpose | events | none |
 | Search and fetch latency | `tool_call.latency_ms` by tool | events | none |
 
@@ -197,9 +197,9 @@ computed from now; "New data" says what part 0 or part B must add.
 | Cost per successful run | sum(cost of all runs) / completed runs (failed runs count against it) | runs | none |
 | Cost split | by agent, provider, and LLM vs search | event cost by `agent`, `tool_call.cost` | none |
 | Cap hit rate | `budget_exceeded` runs / runs | `runs.status` | none |
-| Ceiling refusals | run creations refused by a spend ceiling | none | counter row (T-98) |
+| Ceiling refusals | run creations refused by a spend ceiling | none | counter row (T-131) |
 | Per-user spend | sum(cost) by user vs `MAX_USER_DAILY_COST_USD` | runs | none |
-| Tavily credits left | plan limit minus usage | none | `GET /usage` on Tavily, cached 1 h (T-103) |
+| Tavily credits left | plan limit minus usage | none | `GET /usage` on Tavily, cached 1 h (T-136) |
 
 **Quality and trust** (proxies, not truth: BR-08 still holds, no single quality score)
 
@@ -220,17 +220,17 @@ dashboard links the latest scorecard instead of mixing the two.
 
 | KPI | Definition | Source today | New data |
 |---|---|---|---|
-| Input refusals | input-gate 422s by rule (never the text) | log lines only | `gate_refusals` rows (T-98) |
+| Input refusals | input-gate 422s by rule (never the text) | log lines only | `gate_refusals` rows (T-131) |
 | Injection-flagged pages | pages dropped by the injection check | `source_excluded` | none |
 | Domain-filtered results | results refused by the site lists | `domain_filtered` | none |
-| Rate-limit hits | 429s by limiter | none | counter (T-98) |
+| Rate-limit hits | 429s by limiter | none | counter (T-131) |
 
 **Orchestration (the learning goal)**
 
 | KPI | Definition | Source today | New data |
 |---|---|---|---|
 | Fan-out width | questions researched in parallel per run | `research_notes` count | none |
-| Parallel speed-up | sum of per-question times / research wall time | none | scoped durations (T-95) |
+| Parallel speed-up | sum of per-question times / research wall time | none | scoped durations (T-128) |
 | Multi vs single | the KPIs above split by mode, side by side | `runs.mode` | none |
 | Calls per run | model calls by agent per run | events | none |
 
@@ -250,6 +250,8 @@ transaction where possible. Backfill from existing `run_events` with a one-off s
 scale (tens of runs a day) there is no need for a cron, which Render free does not offer anyway.
 
 ## 6. Admin access control
+
+**Overlap (2026-12-16):** the open roles and credits plan (PR 13, ADR-011, T-109 to T-112) also introduces `ADMIN_USER_IDS`, `Caller.role` and a role-aware admin API. Build roles there first; T-135 then only adds the admin-only `/api/admin/*` metrics routes and `admin_audit` on top of it, and this section's rules are the requirements to check that work against. Its trace attribution (T-126) overlaps T-128 here: settle which item builds the step scope when both merge.
 
 - **Who is admin:** a backend setting `ADMIN_USER_IDS` (comma-separated `gh:<numeric id>`, the id the backend already receives).
   Numeric ids never change; logins and emails can. The frontend reads the same list (Vercel env) **only to show or hide the
@@ -281,10 +283,10 @@ below 90% (7 d), any provider error rate above 10% (24 h), Tavily credits below 
 
 | Part | Items | Why this order |
 |---|---|---|
-| **0. Instrumentation** | T-95 scope and attribution, T-96 retry events, T-39 snapshot, T-97 `call_log` + `run_metrics` + backfill, T-98 counters (refusals, ceilings, rate limits, resumes, error_kind, approval wait) | Both views read this data |
-| **A. Run story** | T-99 projection + endpoint, T-100 story UI with per-question cards, T-101 E2E and axe scan | Owner's immediate pain: users cannot read the trace |
-| **B. Admin** | T-102 `require_admin`, audit, admin API; T-103 overview and KPI queries (+ Tavily usage); T-104 runs, reliability, cost, quality, users pages; T-105 download counter | Needs part 0 data to be meaningful |
-| **C. Later** | T-106 alerts, T-107 content view with audit (only if Q-2 says yes), T-108 Langfuse deep links per run | Optional |
+| **0. Instrumentation** | T-128 scope and attribution, T-129 retry events, T-39 snapshot, T-130 `call_log` + `run_metrics` + backfill, T-131 counters (refusals, ceilings, rate limits, resumes, error_kind, approval wait) | Both views read this data |
+| **A. Run story** | T-132 projection + endpoint, T-133 story UI with per-question cards, T-134 E2E and axe scan | Owner's immediate pain: users cannot read the trace |
+| **B. Admin** | T-135 `require_admin`, audit, admin API; T-136 overview and KPI queries (+ Tavily usage); T-137 runs, reliability, cost, quality, users pages; T-138 download counter | Needs part 0 data to be meaningful |
+| **C. Later** | T-139 alerts, T-140 content view with audit (only if Q-2 says yes), T-141 Langfuse deep links per run | Optional |
 
 Each item: tests first, offline suite stays free, files under about 600 lines, new UI passes the axe WCAG scan.
 

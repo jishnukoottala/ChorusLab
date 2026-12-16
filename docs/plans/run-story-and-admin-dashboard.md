@@ -253,7 +253,7 @@ scale (tens of runs a day) there is no need for a cron, which Render free does n
 
 ## 6. Admin access control
 
-**Overlap (2026-12-16):** the open roles and credits plan (PR 13, ADR-011, T-109 to T-112) also introduces `ADMIN_USER_IDS`, `Caller.role` and a role-aware admin API. Build roles there first; T-135 then only adds the admin-only `/api/admin/*` metrics routes and `admin_audit` on top of it, and this section's rules are the requirements to check that work against. Its trace attribution (T-126) overlaps T-128 here: settle which item builds the step scope when both merge.
+**Overlap (2026-12-16):** the open roles and credits plan (PR 13, ADR-011, T-109 to T-112) also introduces `ADMIN_USER_IDS`, `Caller.role` and a role-aware admin API. Build roles there first; T-135 then only adds the admin-only `/api/admin/*` metrics routes and `admin_audit` on top of it, and this section's rules are the requirements to check that work against. Settled 2026-12-16: T-128, T-129 and T-39 are built first, as phase 0 of that plan (its T-126, observability before roles at the owner's request); part 0 here then continues with T-130.
 
 - **Who is admin:** a backend setting `ADMIN_USER_IDS` (comma-separated `gh:<numeric id>`, the id the backend already receives).
   Numeric ids never change; logins and emails can. The frontend reads the same list (Vercel env) **only to show or hide the

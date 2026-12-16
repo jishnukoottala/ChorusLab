@@ -226,6 +226,7 @@ Priority: **P1** blocks a required deliverable or closes the top open risk, **P2
 | T-139 | **C. Alerts** (only if Q-5 says yes) | P3 | T-136 | Alert fires in a test |
 | T-140 | **C. Admin content view with audit and reason** (only if Q-2 says yes) | P3 | T-135 | Every view audited |
 | T-141 | **C. Langfuse deep link per run** from the story and admin runs table | P3 | T-41 | Link opens the run's trace |
+
 ### Search failover (PROPOSED 2026-12-14, waiting on owner answers; plan `docs/plans/search-failover.md`, ADR-010; replaces T-23, R-21)
 | ID | Task | Pri | Deps | Done when |
 |---|---|---|---|---|

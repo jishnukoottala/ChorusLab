@@ -1,6 +1,7 @@
 # ADR-011: Two roles from an env list, credits as a per-person ledger on top of the existing reserve-and-settle rule
 
-- **Status:** Proposed (2026-12-16). Waits on the owner's answers in `docs/plans/roles-credits-and-run-progress.md` section 12.
+- **Status:** Proposed (2026-12-16). Owner answered Q-1 to Q-10 the same day (role source, unit, two roles only, 403 on
+  technical fields, 10 to 30 credit budget per run); the rest of `docs/plans/roles-credits-and-run-progress.md` section 12 is open.
 - **Date:** 2026-12-16
 - **Deciders:** Jishnu (owner), with the engineering assistant
 - **Requirements:** FR-23, FR-24, FR-25, FR-26, BR-04, BR-06, BR-09, BR-10, BR-11, NFR-01, NFR-07
@@ -48,9 +49,12 @@ rule in all but name. Every response and the SSE trace expose technical detail t
 
 Proposed: role option 1, accounting option 1, browser option 1.
 
-- `Caller.role` in `{admin, user, operator}`: admin from `ADMIN_USER_IDS`, user for any other admitted person, operator for plain
-  API tokens (full view of their own runs, no credits, no people management). `require_admin` on one `/api/admin` router.
-- Users must create multi-agent runs with plan review and no provider, limits or site lists; anything else is a 403.
+- `Caller.role` in `{admin, user}`: admin from `ADMIN_USER_IDS` and for plain API tokens (only the owner holds them: eval
+  harness, tests, token sign-in), user for any other admitted person. No third role (owner, 2026-12-16). `require_admin` on one
+  `/api/admin` router.
+- A user's create request must not contain mode, provider, plan-review flag or USD limits (403 even with allowed values);
+  users choose their own per-run budget in credits (10 to `USER_MAX_RUN_CREDITS`, default 30, never above the balance) and
+  may set allowed and blocked sites.
 - Credits: 1 credit = 1 US cent of actual provider and search cost; integer micro-USD in `credit_ledger`; welcome grant once at
   first sign-in; debit written in the same transaction as the run's cost on every pause and finish; `failed` runs refunded;
   overshoot past zero written off. Insufficient credits is HTTP 402 `insufficient_credits`, checked after the ceilings (429).
@@ -72,7 +76,7 @@ Proposed: role option 1, accounting option 1, browser option 1.
 - Another admin needs a deploy (env change) until a stored role exists.
 - Sign-in now depends on the backend being awake (Render free cold start): needs a retrying callback page.
 - The credit check relies on a per-process lock; scaling to several instances needs a database row lock.
-- Users lose the ability to pin a provider or restrict sites until the owner decides otherwise.
+- Users lose the ability to pin a provider or pick the single-agent mode.
 
 ## Limits of this analysis
 

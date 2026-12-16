@@ -1,6 +1,7 @@
 # Plan: roles, credits, a business-friendly run form and a run progress screen
 
-**Status: DRAFT for owner review (2026-12-16). Nothing is built. No code until the owner answers section 12.**
+**Status: DRAFT for owner review (2026-12-16). Nothing is built. Owner answered Q-1 to Q-10 on 2026-12-16 (section 12,
+folded into the text below); Q-11 onwards are still open. No code until those are answered.**
 Backlog rows are T-109 to T-124 in `docs/PROGRESS.md` section 5. Decision record: ADR-011 (proposed).
 Requirements: FR-23 to FR-26, BR-09 to BR-11 (proposed).
 
@@ -93,9 +94,10 @@ hides what the backend would refuse or not return.
 |---|---|
 | Signed-in person whose `gh:<id>` is in `ADMIN_USER_IDS` (backend env) | `admin` |
 | Any other signed-in, invited, not disabled person | `user` |
-| Plain API token (`API_TOKENS`: eval harness, offline runner, token sign-in mode) | `operator` (Q-3): full technical view of its own runs, never debited credits, cannot manage people |
+| Plain API token (`API_TOKENS`: the key the eval harness, the offline runner, the E2E tests and token sign-in mode use) | `admin` (decided 2026-12-16, Q-3): only the owner holds these keys, so they act as the owner. Never debited credits. There is no third role |
 
-**Where the role lives: computed per request from `ADMIN_USER_IDS`, not stored** (Q-1). Numeric GitHub ids never change;
+**Where the role lives: computed per request from `ADMIN_USER_IDS`, not stored** (decided 2026-12-16, Q-1: one admin, one
+GitHub id, no "make admin" feature). Numeric GitHub ids never change;
 emails and logins can. This is the same setting PR #9 proposes, so both plans share one definition. No `users.role` column in
 v1: there is one admin, and an in-app "make admin" button is YAGNI. If more admins are ever needed, a later migration adds
 `users.role` with the env list still winning (break-glass).
@@ -106,15 +108,18 @@ of the repo, like every env value). Empty list means no admin (fail closed): eve
 ### 4.2 Backend enforcement
 
 - `Caller` gains `role`. `require_token` sets it; a new `require_admin` dependency guards a single `/api/admin` router
-  (not per route). A test enumerates every `/api/admin/*` route and asserts 403 for a `user` and for an `operator`.
-- `create_run` for a `user`: `mode` must be `multi`, `require_plan_approval` must be true, and `llm_provider`, `limits`,
-  `allow_domains`, `block_domains` must be absent. Anything else is **refused with 403 and a plain message**, not silently
-  dropped (Q-4), so a tampered client cannot quietly get a different run. The per-run cap for a user is set by the server
-  (section 5.3).
+  (not per route). A test enumerates every `/api/admin/*` route and asserts 403 for a `user`.
+- `create_run` for a `user` (decided 2026-12-16, Q-4): the request **must not contain** `mode`, `llm_provider`,
+  `require_plan_approval` or `limits` at all. Presence is checked, not value (`model_fields_set`), so even `"mode": "multi"`
+  from a user is refused. Any of them is **HTTP 403** with a plain message ("This setting is not available on your account"),
+  never silently dropped, so a tampered request is visible in the logs. The server fills in `mode=multi` and plan review on.
+  A user **may** send `credit_cap` (their own per-run cap in whole credits, section 5.3) and `allow_domains` /
+  `block_domains` (the Advanced tab, section 8). Role comes from the signed session the BFF forwards (`X-ChorusLab-User`,
+  sent only with the proxy token), never from anything the browser sends, so a browser cannot claim to be admin.
 - **Role-aware responses.** `RunOut.of(run, role)` drops `mode`, `llm_provider`, `limits` and `usage` for a `user` and adds
   `credits` (section 5.6). A schema test serialises a run for each role and asserts the forbidden keys are absent from the
   JSON, so a new field cannot leak by default (the user schema is an allow-list, not a deny-list).
-- `/api/system/status` becomes admin and operator only. A user calls `GET /api/me` (role, login, credit balance, can start).
+- `/api/system/status` becomes admin only. A user calls `GET /api/me` (role, login, credit balance, can start).
 - **SSE for a user carries no raw events** (section 7.3). This is the main leak and is closed on the server.
 - Report downloads, follow-ups and plan review stay available to users (they are their own content), with money shown as
   credits.
@@ -126,8 +131,10 @@ of the repo, like every env value). Empty list means no admin (fail closed): eve
 | | Admin | User |
 |---|---|---|
 | Mode choice on the form | Yes (multi or single) | No; always multi |
-| Provider pin, cost cap, site lists | Yes, under "Advanced settings" | No (site lists: Q-6) |
-| Per-run cost cap, tokens, steps | Yes (`UsagePanel`) | No |
+| Provider pin, USD cost cap, tokens and steps limits | Yes, under "Advanced settings (admin)" | No |
+| Own per-run budget | USD cap (as today) | **Yes: a credit cap per run**, 10 to 30 credits, never above the balance (Q-5, Q-7) |
+| Allowed and blocked sites | Yes | **Yes**, in the Advanced tab, validated in the form and the backend (Q-6) |
+| Server per-run cap, tokens, steps | Yes (`UsagePanel`) | No |
 | Run cost | USD | Credits used (Q-8) |
 | Credit balance | Own balance, plus every person's on the admin page | Own balance in the header and on the form |
 | Plan review budget | USD estimate and cap | Estimate in credits against the balance (section 9) |
@@ -139,9 +146,10 @@ of the repo, like every env value). Empty list means no admin (fail closed): eve
 
 ### 5.1 Unit
 
-**1 credit = 1 US cent of actual provider and search cost** (Q-2). Welcome grant 50 credits (= 0.50 USD,
-`WELCOME_CREDITS_USD`). Regular users see whole credits with one decimal for run usage ("used 13.1 credits"); admins see both
-credits and USD. Credits are not money: no purchase, no refunds to a card, no expiry in v1 (Q-10).
+**1 credit = 1 US cent of actual provider and search cost** (decided 2026-12-16, Q-2; users never see USD). Welcome grant
+50 credits (= 0.50 USD, `WELCOME_CREDITS_USD`). Regular users see credits with one decimal for run usage ("used 13.1
+credits"); admins see both credits and USD. Credits are not money: no purchase, no refunds to a card, **no expiry and no
+monthly reset in v1** (decided, Q-10).
 
 Stored as **integer micro-USD** (1 credit = 10,000 micro-USD) so the ledger never accumulates float error.
 
@@ -173,18 +181,22 @@ available = balance - reserved
 reserved  = sum over the person's pending/running runs of (run cap - credits already settled for it)
 ```
 
-- **Per-run cap for a user** = `min(USER_MAX_RUN_COST_USD, available)` at the moment of the check (Q-5: default 0.30, above the
-  measured P95 of 0.226, so one runaway run cannot take the whole welcome grant). This becomes the run's
-  `limits.max_cost_usd`, and the existing `BudgetGuard` enforces it: **a user can never spend more than the available balance,
-  by construction**, without any new enforcement path inside the graph.
+- **Per-run cap for a user (decided 2026-12-16, Q-5 and Q-7; the user's own budget is a selling point):** the user picks
+  `credit_cap` on the form. Rules, checked in the form **and** in the backend:
+  - minimum `USER_MIN_RUN_CREDITS` (setting, default **10**);
+  - maximum `min(USER_MAX_RUN_CREDITS, available)` (setting, default **30**, changeable in config without code);
+  - default value in the form: `min(30, available)`.
+  Below the minimum or above the maximum the backend answers 422 (402 `insufficient_credits` when the balance is the reason),
+  and the form shows the message beside the field (section 8). The chosen cap becomes the run's `limits.max_cost_usd`
+  (credits / 100) and the existing `BudgetGuard` enforces it: **a user can never spend more than they chose, nor more than the
+  available balance, by construction**, without any new enforcement path inside the graph.
 - **Create:** planning is cheap (about $0.004), so the run reserves its cap as today. Refuse with HTTP **402
-  `insufficient_credits`** when `available < MIN_RUN_CREDITS_USD` (Q-7: default 0.10, below which a multi-agent run cannot
-  finish a useful report).
+  `insufficient_credits`** when `available` is below the 10-credit minimum.
 - **Pause for plan review:** the run is no longer active, so its reservation is released; settle what planning cost.
 - **Plan revise (ADR-008):** each planner round is a small reservation (as today it runs inside the run's cap) and is settled
   on the next pause.
-- **Approve:** re-check `available >= remaining cap`, lowering the cap to `available` if needed (and saying so on the plan
-  card), else 402. This is where the bulk of the reservation is taken: **reserve on approve**.
+- **Approve:** re-check `available >= remaining cap`. If the balance dropped meanwhile (another run settled), the cap is
+  lowered to what is available and the plan card says so; if that is under the 10-credit minimum, 402. This is where the bulk of the reservation is taken: **reserve on approve**.
 - **Finish (any terminal status) and every pause:** in the same transaction as `service._finish` writes `cost_usd`, write one
   `run_debit` of `-(cost_usd - credits_settled_micro)` and move `credits_settled_micro` up. The difference between cap and
   actual is never debited: **the unused part is released** simply because the run is no longer counted as reserved.
@@ -217,15 +229,17 @@ All existing controls stay and apply to everyone: the aggregate daily and monthl
 per-person 24 h ceiling (`MAX_USER_DAILY_COST_USD`, 2 on Render) still limits bursts for admins and users alike (Q-12: keep).
 Credits are a lifetime allowance per person; the ceilings are rates. Error priority when several refuse: ceiling (429) is
 checked first, then credits (402), so a user is not told to ask for credits when the service as a whole is paused.
-Operators (API tokens) are not debited credits; their spend is still inside the ceilings and the eval harness keeps
-`--max-cost`.
+API-token callers (the owner's own keys, treated as admin) are not debited credits; their spend is still inside the ceilings
+and the eval harness keeps `--max-cost`. A signed-in admin is not debited either (Q-19 if the owner wants their own usage
+tracked as credits too).
 
 ### 5.6 What the person sees
 
 - Header chip on every page: "42.6 credits". Turns amber below 15, and shows "Out of credits" at the minimum.
-- New-run form: balance, "A report typically uses 10 to 25 credits" (from `cost_profile.yaml` through the existing
-  `CostEstimator`), and below the minimum the button is replaced by "You are out of credits. Ask the admin to add more."
-  (Q-13: no in-app request button in v1.)
+- New-run form: balance, "A typical run uses 15 to 25 credits" (owner's wording 2026-12-16; the numbers come from the
+  existing `CostEstimator` over `config/cost_profile.yaml`, so they move when the measurements move; the measured mean is
+  about 13 and P95 about 23), and below 10 credits the button is replaced by "You are out of credits. Ask the admin to add
+  more." (Q-13: no in-app request button in v1.)
 - Run list and run page: "Used 13.1 credits" once a run has settled; "Up to 30 credits reserved" while it runs.
 - 402 messages in words: "This needs at least 10 credits and you have 4.2. Ask the admin to add more."
 
@@ -234,8 +248,9 @@ Operators (API tokens) are not debited credits; their spend is still inside the 
 ### 6.1 The email gap and the invite list
 
 Credits are loaded **by email**, but the backend has never seen an email and the allowlist lives in a Vercel env var that the
-backend cannot read or change. Recommendation (Q-14): **move invitations into the database**, keep the env var only as a
-bootstrap.
+backend cannot read or change. **Decided 2026-12-16 (owner): the invite list moves into the database**; the admin adds, edits
+and deletes people from the admin portal, and for the first MVP editing the database directly is acceptable. The env var
+stays only as a bootstrap for the admin.
 
 - New table `invites`: `email` (lower-cased, primary key), `starting_credits_micro`, `invited_by`, `invited_at`,
   `accepted_user_id` (null until first sign-in), `revoked_at`.
@@ -250,11 +265,19 @@ bootstrap.
 Render's free tier sleeps: the admit call can take the cold-start time (about a minute). The callback page shows "Waking the
 service up" and retries for up to 90 s instead of failing the sign-in (risk in section 11).
 
+**MVP before the admin page exists:** people are added by inserting an `invites` row (email, starting credits) and credits
+loaded by inserting a `credit_ledger` row (`kind=admin_load`). To keep that safe, T-116 ships a small command,
+`scripts/people.py` (`invite`, `load`, `disable`, `list`), that writes the same rows through the same service code as the
+API, so balances and idempotency rules cannot be bypassed by a hand-written SQL mistake. It reads the connection from the
+environment like the backend; no connection details are written in the repo.
+
 ### 6.2 Admin page `/admin/people`
 
 | Action | Rule |
 |---|---|
-| Invite | Email + starting credits (default 50). Validated email format; one invite per email |
+| Add person (invite) | Email + starting credits (default 50). Validated email format; one invite per email |
+| Edit person | Change the invited email before first sign-in; change starting credits before first sign-in |
+| Delete person | See Q-20: recommended as "remove access" (disable, keep runs and ledger), with a hard delete only for a person who never signed in |
 | Load credits | By email: positive amount, at most `MAX_CREDIT_LOAD_USD` per entry (default 20, a typo guard), optional note. Works before the person has signed in: the amount is added to the invite's starting credits and granted on first sign-in |
 | Adjust | Negative amount with a required note (correct a mistake); never below zero |
 | Disable / re-enable | Immediate: every request from that person is 403 from the next call; in-flight runs are cancelled (Q-15) |
@@ -304,7 +327,7 @@ PR #9's run story projection (`story.py`), so both share the node-to-stage mappi
 
 - `GET /runs/{id}` includes `progress` for every role.
 - `GET /runs/{id}/events` for a **user** emits only `progress` events (a new SSE event type, sent when the projection changes)
-  and the `end` event. Raw events never leave the server for a user. Admins and operators keep the raw stream (and get
+  and the `end` event. Raw events never leave the server for a user. Admins keep the raw stream (and get
   `progress` too).
 - Test: stream a scripted run as a user and assert every SSE payload's keys are within the `Progress` allow-list (no `model`,
   `provider`, `cost`, `tokens`, `args`, `query`, `url`, `error`).
@@ -326,18 +349,34 @@ What do you need it for?            (cards, one line each)
 ( ) A general overview   ( ) A presentation   ( ) Numbers and data
 ( ) Learning the topic   ( ) Making a decision
 
+Budget for this run     [ 30 ] credits        You have 42.6 credits
+  A typical run uses 15 to 25 credits. The run stops at your budget and keeps what it found.
+  (below 10:)  "Please allow at least 10 credits for a run."
+  (above max:) "You can use at most 30 credits on one run."  or  "You have 22.4 credits; lower the budget to 22 or less."
+
 > Add details (optional)                         collapsed
     Who will read it?        [ e.g. our board ]
     Anything to include?     [ e.g. a section on costs ]
 
-You have 42.6 credits. A report typically uses 10 to 25.
+> Advanced (optional)                            collapsed
+    Only use these websites   [ e.g. gov.uk, who.int ]
+    Never use these websites  [ e.g. example-blog.com ]
+    (each entry is checked as you type: "This does not look like a website address")
+
 Next you will see the research plan and can change it before anything is searched.
 
 [ Start research ]
 ```
 
-- Same backend fields as today (`topic`, `intent`, `audience`, `writer_note`), relabelled in plain language. No new API.
-- Gone for users: mode, provider, cost cap, site lists (Q-6), the multi-agent explanation.
+- Same backend fields as today (`topic`, `intent`, `audience`, `writer_note`, `allow_domains`, `block_domains`) plus
+  `credit_cap`, relabelled in plain language.
+- **Budget field** (decided Q-5, Q-7): number input in whole credits, min 10, max `min(30, balance)`; the Start button is
+  disabled while it is out of range and the message sits next to the field (`aria-describedby`, `aria-invalid`). The backend
+  repeats the check.
+- **Advanced tab stays for users** (decided Q-6, a selling point): allowed and blocked sites, validated in the form with the
+  same rules as the backend's `normalise_list` (bare domain, a known public suffix, at most 20, no overlap); a full URL is
+  turned into its domain with a visible note. Whether "an actual site" also means the site must exist is Q-21.
+- Gone for users: mode, provider, the USD cap, tokens and steps, the multi-agent explanation.
 - Example chips fill the topic box, they do not submit. Validation in words ("Please write at least a few words").
 - Errors mapped: 402 credits, 422 input gate (existing readable text), 429 ceilings as "The service is busy right now. Please
   try again later." (the ceiling numbers are admin-only).
@@ -345,8 +384,8 @@ Next you will see the research plan and can change it before anything is searche
 
 ### 8.2 What an admin gets
 
-The same form, plus an "Advanced settings (admin)" disclosure with today's mode, provider, cost cap and site lists, so admin
-testing keeps working.
+The same form, plus an "Admin settings" disclosure with today's mode, provider and USD cost cap, so admin testing keeps
+working.
 
 ## 9. Plan review and follow-ups for a user (reconciles ADR-008 and ADR-009)
 
@@ -358,7 +397,8 @@ USD view. ADR-008 and ADR-009 are not edited (house rule); ADR-011 records the c
 
 ## 10. Delivery order
 
-Gate for inviting more people: phases 1 to 3 done; phase 4 strongly preferred.
+Gate for inviting more people: phases 1 and 2 done, plus `scripts/people.py` from T-116 (direct database edits are acceptable
+for the MVP, owner 2026-12-16); the admin page (T-117) and phase 4 strongly preferred.
 
 | Phase | Items | Why this order |
 |---|---|---|
@@ -388,7 +428,7 @@ trace). Its Q-1 ("only you, by numeric id") is adopted here.
 | Render cold start breaks sign-in once admit is in the path | Callback retries up to 90 s with a "waking up" page; env allowlist fallback during transition |
 | Invited email differs from the GitHub verified email | Admin page shows "invited, not signed in yet"; any verified email on the account matches, as today |
 | Overshoot past zero | `write_off` entry, balance floored at zero, totals on the admin page |
-| Existing E2E runs in token mode | Token callers are `operator`, so existing specs keep their full view; new specs sign in as a test user (below) |
+| Existing E2E runs in token mode | Token callers are admin, so existing specs keep their full view; new specs sign in as a test user (below) |
 
 ### Tests and E2E (done-when for phase 6)
 
@@ -397,32 +437,48 @@ trace). Its Q-1 ("only you, by numeric id") is adopted here.
   recorded event fixtures (each stage, revision, follow-up, failure).
 - **API (SQLite and CI Postgres):** user cannot send mode, provider, limits or site lists (403); user JSON has no forbidden keys;
   user SSE only `progress`; 402 at create, approve, resume and follow-up; two concurrent creates cannot overspend; admin routes
-  403 for user and operator; invite then first sign-in grants once; load before and after sign-in; disable cancels and refuses;
+  403 for user; a user request carrying `mode`, `llm_provider`, `require_plan_approval` or `limits` is 403 even with allowed values; `credit_cap` below 10, above 30 or above the balance refused; invite then first sign-in grants once; load before and after sign-in; disable cancels and refuses;
   migration up and down.
 - **E2E (Playwright + axe):** the offline E2E stack gains a test-only signed-in user switch (a signed session for a scripted
-  `gh:` id, only in `e2e_server.py`). User journey: form has no mode or cap, balance shown, plan card in credits, stepper moves
+  `gh:` id, only in `e2e_server.py`). User journey: form has no mode or USD cap, budget field refuses 9 and 31 with the inline message, a bad site name shows its message, balance shown, plan card in credits, stepper moves
   through stages, no trace, balance drops after. Admin journey: advanced settings, trace visible, loads credits by email, the
   user sees the new balance. Out-of-credits path. Axe scans of the form, stepper and admin page; reduced-motion check.
 
-## 12. Open questions for the owner (please answer before any code)
+## 12. Owner questions
+
+### 12.1 Answered 2026-12-16 (owner's words summarised; folded into the sections above)
+
+| # | Question | Decision |
+|---|---|---|
+| Q-1 | Admin role from `ADMIN_USER_IDS` only? | **Yes.** One admin, one GitHub id, no "make admin" feature for now |
+| Q-2 | Credit unit | **1 credit = 1 US cent.** Users never see USD. The form says "A typical run uses 15 to 25 credits" so people can plan |
+| Q-3 | A third "operator" role for API tokens? | **No third role.** Only admin and user. In plain words: an API token is not a person, it is the key the evaluation harness, the automated tests and the token sign-in screen use instead of GitHub sign-in. Only the owner holds those keys, so a token is treated as the admin (full view, no credits). Closed unless the owner objects |
+| Q-4 | Technical fields in a user's request | **403.** A user request must not contain `mode` (or the provider, plan-review flag or USD limits); a tampered request is refused by the backend, which knows the role from the signed session, not from the browser. Users do have their own budget field (`credit_cap`), a selling point |
+| Q-5 | Hard cap per user run | **30 credits**, configurable in app config (`USER_MAX_RUN_CREDITS`) |
+| Q-6 | Site lists for users | **Keep the Advanced tab for users** (a selling point), with form validation that each entry is a real website address |
+| Q-7 | Minimum per run | **10 credits.** The form will not submit below 10 and shows the message beside the budget field |
+| Q-8 | Show users their credits | **Yes:** balance everywhere, and the credits each run used |
+| Q-9 | Charging rules | **Yes to all:** failed runs refunded; cancelled, expired and rejected charged at actual cost; overshoot past zero absorbed |
+| Q-10 | Expiry | **No expiry or reset in v1** |
+
+Also decided in the same message (Q-14): the invite list moves into the database; the admin portal adds, edits and deletes people;
+direct database edits are acceptable for the first MVP (section 6).
+
+Note on the typical-cost wording: the owner wrote both "20 to 30 cents" and "15 to 25 credits". The plan uses 15 to 25 credits
+(the explicit form wording, and closer to the measured mean of 13 and P95 of 23); the form computes it from the cost
+estimator, so it follows future measurements either way.
+
+### 12.2 Still open (please answer before any code)
 
 | # | Question | Recommendation |
 |---|---|---|
-| Q-1 | Is the admin role defined only by `ADMIN_USER_IDS` (your GitHub numeric id), with no in-app "make admin"? | Yes. One admin today; add a stored role later if needed |
-| Q-2 | Credit unit: 1 credit = 1 US cent (welcome 50 credits), or show "$0.50 credit" in dollars? | Credits, 1 = 1 cent. Users never see USD |
-| Q-3 | Plain API tokens (eval harness, token sign-in mode): treat as an "operator" with the full view and no credits? | Yes; keeps the eval harness and existing E2E unchanged |
-| Q-4 | If a user's request carries technical fields (mode, provider, cap, sites), refuse with 403 or silently ignore? | Refuse; nothing a user sends is quietly changed |
-| Q-5 | Should one user run be able to use the whole balance, or cap user runs at 0.30 USD (30 credits)? | Cap at 30 credits (above the measured P95) |
-| Q-6 | Keep "only use these websites / never use" for regular users (in plain words), or admin only? | Admin only in v1; revisit if a user asks |
-| Q-7 | Minimum balance to start a run: 10 credits? | 10 credits; below it the form says to ask for more |
-| Q-8 | Show users the credits each run used? | Yes, after it settles; it is how they understand the balance |
-| Q-9 | Charging rules: refund `failed` runs in full; charge cancelled, expired and rejected at actual cost; house absorbs overshoot past zero? | Yes to all |
-| Q-10 | Do credits expire, or reset monthly? | No expiry, no reset in v1 |
 | Q-11 | Should a user see the admin's note on a credit load ("Top-up for the pilot")? | No; notes are for the admin |
 | Q-12 | Keep the per-person 24 h ceiling (2 USD on Render) alongside credits? | Keep; it limits bursts, including yours |
 | Q-13 | "Request more credits" button for users in v1? | No; "ask the admin" text only. Later: an email to you |
-| Q-14 | Move invitations from the Vercel `ALLOWED_GITHUB_EMAILS` variable into the database, managed on the admin page? | Yes; keep the variable only as a bootstrap and transition fallback |
-| Q-15 | Disabling a person: cancel their running runs immediately? | Yes |
-| Q-16 | New-run form: single page with a collapsed "Add details", or a step-by-step wizard? | Single page |
-| Q-17 | Existing invited people (already in the env list): give them the 50 welcome credits on their next sign-in, and is your own past spend excluded? | Yes; past runs are marked settled by the migration, nobody is charged retroactively |
+| Q-15 | Disabling (or deleting) a person: cancel their running runs immediately? | Yes |
+| Q-16 | New-run form: single page with collapsed "Add details" and "Advanced", or a step-by-step wizard? | Single page |
+| Q-17 | Existing invited people (already in the env list): give them the 50 welcome credits on their next sign-in, and is past spend excluded? | Yes; past runs are marked settled by the migration, nobody is charged retroactively |
 | Q-18 | Should the admin see other people's topics and reports on the admin page? | No, metadata only (same as PR #9's Q-2) |
+| Q-19 | Should your own runs as admin be counted in credits too, or stay uncounted (only the spend ceilings apply)? | Uncounted; the ceilings already protect your wallet |
+| Q-20 | What does "delete user" do? Hard delete removes their runs and ledger; "remove access" keeps them for history and blocks sign-in | "Remove access" by default; hard delete only for someone who never signed in |
+| Q-21 | "Real website" check on allowed sites: format only (valid domain with a known ending such as .com or .gov.uk, checked instantly), or also check that the site exists online (a lookup from the server, adds about a second)? | Format check in the form plus a server lookup when the run is created; a site that does not resolve is refused with a clear message |

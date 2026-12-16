@@ -5,7 +5,7 @@ import { formatCost } from "@/lib/format";
 import { usePolling } from "@/lib/use-polling";
 import { Card, Meter } from "./ui";
 
-const REFRESH_MS = 15_000;
+const REFRESH_MS = 60_000; // context only; a run's own page shows its live spend
 
 /** Spend so far against the aggregate ceilings that cap what all runs together may cost (T-19). */
 export function SpendPanel() {

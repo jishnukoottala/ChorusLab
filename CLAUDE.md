@@ -33,6 +33,8 @@ Do NOT scan the repo or read whole docs to orient. Development spans many sessio
 | Report check, intent, exports, "not what I needed" follow-ups (T-77 to T-94; follow-ups T-77 to T-81, report check T-82 to T-86 and intent/exports T-89 to T-92 built; T-87 waits on owner labels, T-93 PowerPoint deferred) | `docs/plans/report-trust-and-intent.md`, ADR-009 |
 | Search control, Tavily, domain lists, content policy, prompt-injection gate (T-60 to T-68) | `docs/plans/search-control-and-input-hardening.md`, `config/content_policy.yaml`, ADR-006, ADR-007 |
 | Roles (admin, user), credits, invites, friendly run form, progress screen (T-109 to T-127, observability first, planned, not built) | `docs/plans/roles-credits-and-run-progress.md`, ADR-011 |
+| Run story (readable trace), admin dashboard, KPIs (T-128 to T-141, draft awaiting owner answers) | `docs/plans/run-story-and-admin-dashboard.md`, ADR-012 (proposed) |
+| Backup search provider, search failover (T-95 to T-103, proposed) | `docs/plans/search-failover.md`, ADR-010 |
 
 Refresh "Where the project stands" below whenever a session changes the state (same commit as `PROGRESS.md`).
 

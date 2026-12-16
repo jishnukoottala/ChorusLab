@@ -58,6 +58,8 @@ private/internal document ingestion, Redis, paywalled content. **No private or i
 | FR-24 | **Credits:** each invited person starts with a welcome grant (0.50 USD equivalent) and can only research within the available balance; reserve on start and approve, settle actual cost on every pause and finish, refund failed runs | Proposed 2026-12-16 |
 | FR-25 | **Admin people page:** invite by email, load or adjust credits by email, disable, per-person ledger | Proposed 2026-12-16 |
 | FR-26 | **Business-friendly new-run form** and a **progress screen** (stages, bar, elapsed time) for regular users | Proposed 2026-12-16 |
+| FR-21 | **Run story**: the run page explains each stage and each plan question in plain language: status, agent, every model and provider used, searches, pages read, retries and failovers, time and cost; raw events behind a toggle (`docs/plans/run-story-and-admin-dashboard.md`) | Proposed (2026-12-14) |
+| FR-22 | **Admin dashboard**: admins (by GitHub id) see operational KPIs across all runs (volume, reliability, speed, cost vs ceilings, quality proxies, safety, orchestration) with metadata only, every access audited | Proposed (2026-12-14) |
 
 ## 5. Non-functional requirements
 

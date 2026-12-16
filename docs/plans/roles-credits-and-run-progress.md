@@ -6,8 +6,8 @@ open; the owner will confirm it later.**
 Backlog rows are T-109 to T-127 (T-125 to T-127: observability, built first) in `docs/PROGRESS.md` section 5. Decision record: ADR-011 (proposed).
 Requirements: FR-23 to FR-26, BR-09 to BR-11 (proposed).
 
-Numbering note: open docs PRs #8 (search failover) and #9 (run story and admin dashboard) both claim ADR-010 and T-95 onwards.
-This plan starts after both (ADR-011, T-109) so it cannot collide with either; whichever of #8 and #9 merges second renumbers.
+Numbering (settled 2026-12-16 when PRs #8 and #9 merged): search failover is ADR-010 and T-95 to T-103; this plan is ADR-011 and
+T-109 to T-127; run story and admin dashboard (`docs/plans/run-story-and-admin-dashboard.md`) is ADR-012 and T-128 to T-141.
 
 ---
 
@@ -427,8 +427,9 @@ Phase 0 items:
   verification run (its run id is the Langfuse session id). Code: tag every trace with `user_id` (`gh:<id>`, never an email or login), the run id,
   intent and `environment`; one verified live run with every agent, model call and tool call present; `docs/ARCHITECTURE.md`
   updated. No masking (decided Q-22).
-- **T-126 Complete and attributable trace (pulls forward PR #9 part 0: its step-scope attribution, retry events and
-  model snapshot items).** Every model and tool call carries stage and sub-question; retries are visible; the resolved model
+- **T-126 Complete and attributable trace = build the dashboard plan's T-128 (step scope and attribution), T-129 (retry
+  events) and T-39 (model snapshot) here, in phase 0.** No separate code: T-126 is done when those three are; the dashboard
+  plan's part 0 then starts at T-130. Every model and tool call carries stage and sub-question; retries are visible; the resolved model
   snapshot is recorded. This improves Langfuse and the future in-app run story at once.
 - **T-127 Admin deep link.** On the run page, an admin sees "Open trace in Langfuse" for any run (built with phase 1's admin
   check; until then it is the owner's own runs only).
@@ -449,7 +450,7 @@ for the MVP, owner 2026-12-16); the admin page (T-117) and phase 4 strongly pref
 | **6. Proof** | T-122 E2E and axe for both roles; T-123 docs (ARCHITECTURE "Authentication" and "Money", REQUIREMENTS scope line, DEPLOYMENT_MODEL env list); T-124 Postgres CI for the ledger and migration | |
 
 Shared with PR #9 (run story and admin dashboard): `ADMIN_USER_IDS` and `require_admin` (built here in T-109, reused by its
-T-102), the `/admin` layout and nav (built here in T-117, its pages slot in), the node-to-stage mapping (built here in T-120,
+T-135), the `/admin` layout and nav (built here in T-117, its pages slot in), the node-to-stage mapping (built here in T-120,
 its `story.py` extends it), and `admin_audit` (whichever plan builds first creates it). Answers this plan changes in PR #9:
 **Q-7 becomes "no" for regular users** (no per-question cost or model names) and **Q-10 becomes "admins only"** (the raw
 trace). Its Q-1 ("only you, by numeric id") is adopted here.

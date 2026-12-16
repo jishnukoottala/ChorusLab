@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import AliasChoices, Field, SecretStr, ValidationInfo, field_validator
+from pydantic import AliasChoices, Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from research_team.core.domains import normalise_list
@@ -84,6 +84,9 @@ class Settings(BaseSettings):
         default=f"sqlite+aiosqlite:///{REPO_ROOT / 'backend' / 'data' / 'research.db'}",
         validation_alias=AliasChoices("DATABASE_URL_UNPOOLED", "DATABASE_URL"),
     )
+    # Refuse to start on SQLite. Set on hosts with a throwaway disk (Render free): there a missing or blank
+    # DATABASE_URL silently falls back to a SQLite file that is wiped on every restart, and runs vanish.
+    require_postgres: bool = False
 
     # --- LLM gateway (FR-15, NFR-04) ---
     llm_provider_order: Annotated[list[ProviderName], CsvList] = Field(
@@ -205,6 +208,16 @@ class Settings(BaseSettings):
     @property
     def is_sqlite(self) -> bool:
         return self.database_url.startswith("sqlite")
+
+    @model_validator(mode="after")
+    def _postgres_when_required(self) -> Settings:
+        if self.require_postgres and self.is_sqlite:
+            raise ValueError(
+                "REQUIRE_POSTGRES is set but no Postgres URL was given: set DATABASE_URL (or DATABASE_URL_UNPOOLED, "
+                "which wins when both are set) to the Neon direct connection string. Without it the API would use "
+                "a local SQLite file that is lost on every restart."
+            )
+        return self
 
     @property
     def checkpoint_dsn(self) -> str:

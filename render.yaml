@@ -20,6 +20,9 @@ services:
       # Neon "direct" connection string, as Neon prints it (postgresql://...?sslmode=require). Not the -pooler host.
       - key: DATABASE_URL
         sync: false
+      # Fail at start instead of falling back to a SQLite file on Render's throwaway disk (runs would vanish).
+      - key: REQUIRE_POSTGRES
+        value: "true"
       # Same value as BACKEND_PROXY_TOKEN on Vercel. API_TOKENS stays unset: only the sign-in server calls the API.
       - key: PROXY_TOKENS
         sync: false

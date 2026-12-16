@@ -3,18 +3,32 @@
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { formatCost, formatDateTime } from "@/lib/format";
+import type { RunList as RunListData, RunStatus } from "@/lib/types";
 import { usePolling } from "@/lib/use-polling";
 import { StatusBadge } from "./status-badge";
-import { Card, ErrorMessage } from "./ui";
+import { Card, ErrorMessage, buttonClass } from "./ui";
 
-const REFRESH_MS = 5_000;
+/** Refresh quickly only while a listed run is still moving; otherwise the list rarely changes on its own. */
+const ACTIVE_REFRESH_MS = 5_000;
+const IDLE_REFRESH_MS = 60_000;
+const MOVING_STATUSES: ReadonlySet<RunStatus> = new Set(["pending", "running"]);
+
+/** Poll interval for the list: fast while any listed run is still moving. */
+export function listInterval(list: RunListData | null): number {
+  return list?.items.some((run) => MOVING_STATUSES.has(run.status)) ? ACTIVE_REFRESH_MS : IDLE_REFRESH_MS;
+}
 
 export function RunList() {
-  const { data, error } = usePolling(api.listRuns, REFRESH_MS);
+  const { data, error, stopped, refresh } = usePolling(api.listRuns, listInterval);
 
   return (
     <Card title="Recent runs" headingId="runs-heading">
       {error && <ErrorMessage>Could not load runs: {error.message}</ErrorMessage>}
+      {error && stopped && (
+        <button type="button" onClick={() => void refresh()} className={`${buttonClass("secondary")} mt-2`}>
+          Try again
+        </button>
+      )}
       {!data && !error && <p className="text-sm text-fg-muted">Loading…</p>}
       {data && data.items.length === 0 && <p className="text-sm text-fg-muted">No runs yet. Start one on the left.</p>}
       {data && data.items.length > 0 && (

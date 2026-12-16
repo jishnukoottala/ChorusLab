@@ -159,6 +159,8 @@ docs/           see "Read in this order"
 - `DATABASE_URL` may be any Postgres spelling (`postgres://`, `postgresql://`, with libpq `sslmode`): `config.py` turns it into the
   asyncpg URL (`ssl=`, no `channel_binding`) and `settings.checkpoint_dsn` gives psycopg its form. Use Neon's direct host, not `-pooler`.
   `DATABASE_URL_UNPOOLED` (written by `neon init`/`neon deploy` into `.env`) wins over `DATABASE_URL` when both are set.
+  With neither set the API falls back to SQLite; on Render that file is wiped at every restart, so `REQUIRE_POSTGRES=true`
+  (in `render.yaml`) makes it refuse to start instead. `/readyz` reports `database_backend` (`postgres` or `sqlite`).
   The repo is linked to a Neon project (its id is in the git-ignored `.neon`; `neon.ts` is the branch policy). Local
   `.env` points at the Neon `dev` branch (created 2026-12-08, expires 2026-12-15 per `neon.ts`; recreate with
   `neon checkout dev --create`). The `production` branch is Render's: never point local `.env` or a migration at it.

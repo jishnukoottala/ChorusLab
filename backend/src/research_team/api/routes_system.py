@@ -28,6 +28,8 @@ async def readyz(response: Response, c: Container = Depends(container)) -> dict[
         database = False
     checks = {
         "database": database,
+        # Which kind, never the URL: "sqlite" on a hosted instance means DATABASE_URL is missing and data is temporary.
+        "database_backend": "sqlite" if c.settings.is_sqlite else "postgres",
         "llm_providers": c.gateway.provider_names,
         "search_configured": c.search_configured,
         "api_tokens_configured": bool(c.settings.api_tokens or c.settings.proxy_tokens),

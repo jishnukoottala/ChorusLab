@@ -101,7 +101,9 @@ export function describeEvent(event: TraceEvent): string {
     case "critic_verdicts":
       return `Critic checked ${num(p.total)} claims: ${num(p.supported)} supported, ${num(p.unsupported)} unsupported, ${num(p.insufficient_evidence)} lacking evidence`;
     case "llm_call":
-      return `${str(p.purpose)} via ${str(p.model)} (${num(p.latency_ms)} ms)`;
+      return `${str(p.purpose)}${p.sub_question ? ` for ${str(p.sub_question)}` : ""} via ${str(p.model)} (${num(p.latency_ms)} ms)`;
+    case "llm_retry":
+      return `${str(p.provider)} did not answer (${str(p.error_kind)}), retrying ${str(p.purpose)} in ${num(p.wait_ms)} ms`;
     case "llm_failover":
       return `${str(p.from)} failed (${str(p.error_kind)}), switching to ${str(p.to)}`;
     case "tool_call":

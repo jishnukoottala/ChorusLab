@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from research_team.core.context import RunContext, TraceEvent
+from research_team.core.scope import scope_fields
 from research_team.llm.pricing import PriceTable
 from research_team.observability.tracing import Tracer
 
@@ -33,7 +34,8 @@ class ToolInstrumentation:
             reservation = ctx.budget.reserve(tokens=0, cost_usd=cost)
         started = time.perf_counter()
         ok, summary, error = False, {}, None
-        with self._tracer.observe(f"tool.{tool}", as_type="tool", input=args) as observation:
+        scope = scope_fields()
+        with self._tracer.observe(f"tool.{tool}", as_type="tool", input=args, metadata=scope or None) as observation:
             try:
                 result = await call()
                 ok, summary = True, summarize(result)
@@ -52,6 +54,6 @@ class ToolInstrumentation:
                         agent=agent,
                         payload={"tool": tool, "args": args, "ok": ok, "error": error,
                                  "latency_ms": round((time.perf_counter() - started) * 1000),
-                                 **summary},
+                                 **summary, **scope},
                         cost_usd=cost,
                     ))

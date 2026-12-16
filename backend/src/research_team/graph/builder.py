@@ -11,6 +11,7 @@ Routing is code, decided from schema-validated verdicts and decisions (BR-05). L
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import date
 from typing import Any
@@ -44,6 +45,7 @@ from research_team.agents.schemas import (
 from research_team.agents.writer import render_evidence, write_report
 from research_team.core.context import TraceEvent
 from research_team.core.errors import BudgetExceededError, RunCancelledError
+from research_team.core.scope import StepScope, step_scope
 from research_team.graph.state import ResearchState, ResearchTask
 from research_team.source_quality import SourceQuality, default_source_quality
 
@@ -60,16 +62,35 @@ def agent_node(agent: str) -> Callable[[NodeFn], Callable[..., Awaitable[dict[st
             deps = runtime.context
             deps.ctx.check_cancelled()
             deps.ctx.budget.record_step()
-            await deps.ctx.emit(TraceEvent(type="node_started", agent=agent, payload={"node": fn.__name__}))
-            with deps.tracer.observe(agent, as_type="agent", metadata={"node": fn.__name__}):
+            scope = node_scope(fn.__name__, state)
+            fields = {"node": fn.__name__, **scope.fields()}
+            await deps.ctx.emit(TraceEvent(type="node_started", agent=agent, payload=fields))
+            started = time.perf_counter()
+            with step_scope(scope), deps.tracer.observe(agent, as_type="agent", metadata=fields):
                 update = await fn(state, deps)
-            await deps.ctx.emit(TraceEvent(type="node_finished", agent=agent, payload={"node": fn.__name__}))
+            await deps.ctx.emit(TraceEvent(type="node_finished", agent=agent, payload={
+                **fields, "duration_ms": round((time.perf_counter() - started) * 1000)}))
             return update
 
         node.__name__ = fn.__name__
         return node
 
     return decorate
+
+
+def node_scope(fn_name: str, state: Any) -> StepScope:
+    """The step scope a node runs under (T-126): which stage, plan question, revision and follow-up round it serves.
+
+    A researcher's payload carries its sub-question; whole-report nodes read the revision and follow-up round from the
+    graph state. Values that do not apply stay None and are left out of event payloads.
+    """
+    stage = fn_name.removesuffix("_node")
+    data: Mapping[str, Any] = state if isinstance(state, Mapping) else {}
+    sub_question = data.get("sub_question")
+    question_id = sub_question.get("id") if isinstance(sub_question, Mapping) else None
+    revision = data.get("revisions") if stage in {"write", "critique", "verify"} else None
+    followup_round = data.get("followup_round") if data.get("followup_request") else None
+    return StepScope(stage, question_id, revision, followup_round or None)
 
 
 # --- nodes -------------------------------------------------------------------------

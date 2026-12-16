@@ -25,6 +25,7 @@ from research_team.core.budget import BudgetGuard, RunLimits, Usage, describe_st
 from research_team.core.context import RunContext, TraceEvent
 from research_team.core.domains import DomainPolicy
 from research_team.core.errors import BudgetExceededError, ResearchTeamError, RunCancelledError
+from research_team.core.scope import StepScope, step_scope
 from research_team.core.spend import DAILY_WINDOW, MONTHLY_WINDOW, SpendCeilings, SpendStatus, SpendWindow
 from research_team.events import BusEmitter, RunEventBus
 from research_team.graph.builder import code_check
@@ -447,11 +448,12 @@ class RunService:
         status, shutdown = "failed", False
         fields: dict[str, Any] = {}
         try:
-            with self._tracer.run_scope(run_id, run.mode), \
+            with self._tracer.run_scope(run_id, run.mode, user_id=run.user_id, intent=run.intent), \
                     self._tracer.observe("research_run", as_type="chain", input={"topic": run.topic}):
                 if run.mode == "single":
-                    status, fields = await self._run_single(deps, run.topic, run.intent, run.audience,
-                                                            run.writer_note)
+                    with step_scope(StepScope("single_agent")):  # no graph nodes: one scope for the whole run
+                        status, fields = await self._run_single(deps, run.topic, run.intent, run.audience,
+                                                                run.writer_note)
                 else:
                     status, fields = await self._run_graph(deps, run_id, payload, limits, in_followup)
         except BudgetExceededError as exc:

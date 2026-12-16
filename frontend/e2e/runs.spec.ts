@@ -185,7 +185,7 @@ test("a sleeping API shows a clear error and the runs list backs off instead of 
     await route.fulfill({ status: 504, contentType: "text/plain", body: "An error occurred with your deployment" });
   });
   await page.goto("/");
-  await expect(page.getByText(/Could not load runs: The research API is not responding \(504\)/)).toBeVisible();
+  await expect(page.getByText(/Could not load runs: The research backend is unavailable \(504\)/)).toBeVisible();
 
   // Healthy polling is every 5 s; after one failure the next try waits 10 s, so 8 s later there is still one call.
   await page.waitForTimeout(8_000);

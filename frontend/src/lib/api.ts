@@ -27,7 +27,7 @@ function describeError(detail: unknown, fallback: string): string {
 /** Gateway errors mean the API did not answer in time; on Render's free plan that is usually a cold start. */
 function fallbackMessage(status: number): string {
   if (status === 502 || status === 503 || status === 504) {
-    return `The research API is not responding (${status}). It may be starting up; try again in a minute.`;
+    return `The research backend is unavailable (${status}). It may be starting up; try again in a minute.`;
   }
   return `Request failed (${status})`;
 }

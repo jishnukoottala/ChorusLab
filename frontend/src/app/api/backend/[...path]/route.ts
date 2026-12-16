@@ -67,7 +67,7 @@ async function forward(request: NextRequest, context: Context): Promise<Response
   } catch (error) {
     if (error instanceof DOMException && error.name === "TimeoutError") {
       return Response.json(
-        { detail: "The research API did not answer in time. It may be starting up; try again in a minute." },
+        { detail: "The research backend is unavailable: it did not answer in time. It may be starting up; try again in a minute." },
         { status: 504 },
       );
     }

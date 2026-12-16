@@ -24,6 +24,14 @@ function describeError(detail: unknown, fallback: string): string {
   return fallback;
 }
 
+/** Gateway errors mean the API did not answer in time; on Render's free plan that is usually a cold start. */
+function fallbackMessage(status: number): string {
+  if (status === 502 || status === 503 || status === 504) {
+    return `The research backend is unavailable (${status}). It may be starting up; try again in a minute.`;
+  }
+  return `Request failed (${status})`;
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`${BASE}${path}`, {
     ...init,
@@ -34,7 +42,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (response.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as { detail?: unknown };
-    throw new ApiError(response.status, describeError(body.detail, `Request failed (${response.status})`));
+    throw new ApiError(response.status, describeError(body.detail, fallbackMessage(response.status)));
   }
   return (response.status === 204 ? undefined : await response.json()) as T;
 }

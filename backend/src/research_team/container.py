@@ -36,6 +36,8 @@ from research_team.tools.search import SearchProvider, SearchResult, TavilySearc
 
 logger = logging.getLogger(__name__)
 USER_AGENT = f"MultiAgentResearchTeam/{__version__} (+https://github.com/; research bot)"
+# Checkpoint connections are short (one read or write per graph step); parallel researchers share a few.
+CHECKPOINT_POOL_MAX_SIZE = 10
 
 
 class UnconfiguredSearch:
@@ -91,10 +93,26 @@ async def open_checkpointer(settings: Settings) -> AsyncIterator[Checkpointer]:
             yield saver
     else:
         from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+        from psycopg import AsyncConnection
+        from psycopg.rows import DictRow, dict_row
+        from psycopg_pool import AsyncConnectionPool
 
-        async with AsyncPostgresSaver.from_conn_string(settings.checkpoint_dsn) as saver:
-            await saver.setup()
-            yield saver
+        # A pool, not AsyncPostgresSaver.from_conn_string: that opens ONE connection for the life of the API, so
+        # after any database restart (deploy, maintenance, a free tier's compute suspend) every run failed with
+        # AdminShutdown until the API was restarted. `check` tests each connection before handing it out and
+        # replaces a dead one. The kwargs are the ones from_conn_string sets (autocommit, no server-side
+        # prepared statements, dict rows), which the saver relies on.
+        async with AsyncConnectionPool[AsyncConnection[DictRow]](
+            settings.checkpoint_dsn,
+            min_size=1,
+            max_size=CHECKPOINT_POOL_MAX_SIZE,
+            kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+            check=AsyncConnectionPool.check_connection,
+            open=False,
+        ) as pool:
+            pg_saver = AsyncPostgresSaver(pool)
+            await pg_saver.setup()
+            yield pg_saver
 
 
 @asynccontextmanager

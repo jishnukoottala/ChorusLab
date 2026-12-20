@@ -19,6 +19,7 @@ from research_team.core.context import RunContext
 from research_team.core.errors import ToolError
 from research_team.core.spend import SpendCeilings
 from research_team.cost_estimate import CostEstimator
+from research_team.credits import CreditPolicy, CreditService
 from research_team.events import RunEventBus
 from research_team.graph.builder import build_graph
 from research_team.input_gate import InputGate
@@ -75,6 +76,7 @@ class Container:
     service: RunService
     gate: InputGate
     estimator: CostEstimator
+    credits: CreditService
 
     @property
     def search_configured(self) -> bool:
@@ -166,8 +168,10 @@ async def open_container(settings: Settings, overrides: ContainerOverrides | Non
             return AgentDeps(gateway=gateway, search=search, fetcher=fetcher, tools=tools,
                              tracer=tracer, ctx=ctx, config=config)
 
+        credits = CreditService(repository, CreditPolicy(
+            settings.welcome_credits, settings.user_min_run_credits, settings.user_max_run_credits))
         service = RunService(
-            repository=repository, bus=bus, graph=build_graph(checkpointer), deps_factory=deps_factory,
+            credits=credits, repository=repository, bus=bus, graph=build_graph(checkpointer), deps_factory=deps_factory,
             agent_config=agent_config, tracer=tracer, max_concurrent_runs=settings.max_concurrent_runs,
             spend_ceilings=SpendCeilings(settings.max_daily_cost_usd, settings.max_monthly_cost_usd,
                                           settings.max_user_daily_cost_usd),
@@ -182,5 +186,6 @@ async def open_container(settings: Settings, overrides: ContainerOverrides | Non
         if expired := await service.expire_overdue_plans():
             logger.info("Expired %d plan(s) left unanswered past PLAN_APPROVAL_TTL_HOURS", expired)
         stack.push_async_callback(service.shutdown)  # LIFO: runs before engine/http close
-        yield Container(settings, repository, bus, gateway, search, service, InputGate(content_policy), estimator)
+        yield Container(settings, repository, bus, gateway, search, service, InputGate(content_policy), estimator,
+                        credits)
         tracer.flush()

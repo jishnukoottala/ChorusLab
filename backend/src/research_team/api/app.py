@@ -17,6 +17,7 @@ from research_team.api import routes_runs, routes_system
 from research_team.config import Settings, get_settings
 from research_team.container import ContainerOverrides, open_container
 from research_team.core.rate_limit import KeyedRateLimiter, TokenBucket
+from research_team.credits import InsufficientCreditsError
 from research_team.input_gate import InputRejected
 from research_team.observability.logging import configure_logging, request_id_var
 from research_team.service import CapacityError, RunConflictError, RunNotFoundError, SpendCeilingError
@@ -90,6 +91,10 @@ def create_app(settings: Settings | None = None, overrides: ContainerOverrides |
         response = error(status.HTTP_429_TOO_MANY_REQUESTS, "capacity", str(exc))
         response.headers["Retry-After"] = "30"
         return response
+
+    @app.exception_handler(InsufficientCreditsError)
+    async def _credits(_: Request, exc: InsufficientCreditsError) -> JSONResponse:
+        return error(status.HTTP_402_PAYMENT_REQUIRED, "insufficient_credits", str(exc))
 
     @app.exception_handler(SpendCeilingError)
     async def _spend(request: Request, exc: SpendCeilingError) -> JSONResponse:

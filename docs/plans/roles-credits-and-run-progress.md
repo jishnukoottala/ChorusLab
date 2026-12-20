@@ -522,4 +522,4 @@ estimator, so it follows future measurements either way.
 | # | Question | Recommendation |
 |---|---|---|
 | Q-23 | Observability option A (Langfuse now), B (build an in-app trace viewer) or C (Langfuse now, in-app KPIs later, linked per run)? | C. Owner will confirm later; phase 0 (Langfuse) is the same in A and C, so it is not blocked |
-| Q-24 | (small, new from Q-20) When a person is deleted, should their past spend still count toward this month's service-wide ceiling (25 USD a day, 300 USD a month)? | Yes: keep one anonymous cost row per deleted run until it leaves the 30-day window, so deleting people cannot reopen the monthly budget |
+| Q-24 | (small, new from Q-20) When a person is deleted, should their past spend still count toward this month's service-wide ceiling (25 USD a day, 300 USD a month)? | **Answered 2026-12-20: yes** (owner). Keep one anonymous cost row per deleted run until it leaves the 30-day window, so deleting people cannot reopen the monthly budget (built with delete, T-116) |

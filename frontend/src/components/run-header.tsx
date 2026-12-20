@@ -32,6 +32,7 @@ export function RunHeader({ run, onCancel, onResume }: Props) {
             {run.writer_note && <span className="max-w-prose">Note to the writer: {run.writer_note}</span>}
             {run.mode && <span>Provider: {run.llm_provider ? `${providerLabel(run.llm_provider)} only` : "Automatic"}</span>}
             {run.credits_used !== undefined && isTerminal(run.status) && <span>Used {formatCredits(run.credits_used)}</span>}
+            {run.credit_cap !== undefined && !isTerminal(run.status) && <span>Up to {formatCredits(run.credit_cap)}</span>}
             {run.allow_domains.length > 0 && <span>Only: {run.allow_domains.join(", ")}</span>}
             {run.block_domains.length > 0 && <span>Never: {run.block_domains.join(", ")}</span>}
             <span>Started {formatDateTime(run.created_at)}</span>

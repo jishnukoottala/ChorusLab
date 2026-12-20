@@ -137,6 +137,15 @@ sequenceDiagram
 > 1 cent), and their live trace keeps only allow-listed progress events and payload keys. A user who sends mode,
 > provider, the plan-review flag or limits gets 403. `GET /api/system/me` tells the frontend which view to show; the
 > frontend fails closed to the user view.
+>
+> **Credits (ADR-011).** A regular user's run is paid in credits (1 credit = 1 US cent of actual cost). `credit_ledger`
+> is append-only in integer micro-USD; the balance is its sum. `runs.credits_settled_micro` is what has been debited for
+> a run (NULL = not paid: admins, API tokens, runs from before credits). The person picks `credit_cap` (10 to 30); it
+> becomes the run's `max_cost_usd`, so `BudgetGuard` keeps the run within it. Paid runs in flight reserve cap minus
+> settled; `available = balance - reserved` is checked under the start lock at create, approve, resume and follow-up
+> (402 `insufficient_credits`, after the 429 ceilings). `RunService._finish` settles the delta at every pause and end
+> (`RunRepository.settle_run_credits`, one transaction), refunds a `failed` run and writes off an overshoot past zero.
+> Welcome credits are granted once on the first `GET /api/system/me`; `scripts/people.py` loads and adjusts credits.
 
 - **What it is.** A shared secret that *you* generate; there are no accounts or sign-up. It lives in
   the backend's `.env` as `API_TOKENS` (comma-separated, so several can be valid at once). Generate one

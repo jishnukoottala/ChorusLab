@@ -22,10 +22,21 @@ export type RunMode = "multi" | "single";
  * uses it to show or hide admin parts. */
 export type Role = "admin" | "user";
 
+/** A regular user's credits (ADR-011): 1 credit = 1 US cent. The admin is never charged, so gets none. */
+export interface Credits {
+  balance: number;
+  reserved: number; // what runs in flight may still spend
+  available: number; // balance minus reserved
+  min_run: number; // the per-run credit cap range
+  max_run: number;
+  typical_run: [number, number]; // what a typical run uses, low and high
+}
+
 export interface Me {
   role: Role;
   login: string | null;
   user_id: string | null;
+  credits: Credits | null;
 }
 
 /** Mirrors `ProviderName` in backend/src/research_team/config.py. */
@@ -184,6 +195,7 @@ export interface Run {
   error: string | null; // a user gets plain words, the admin the raw error
   usage?: Usage; // admin only
   credits_used?: number; // users only: 1 credit = 1 US cent
+  credit_cap?: number; // users only: the most this run may spend, in credits
   has_report: boolean;
   intent: Intent;
   audience: string | null;
@@ -286,6 +298,7 @@ export interface CreateRunInput {
   llm_provider?: ProviderName; // admin only; omitted = automatic failover chain
   require_plan_approval?: boolean; // admin only; omitted = review the plan (the API default)
   limits?: Partial<Limits>; // admin only
+  credit_cap?: number; // users only: the most this run may spend, in credits (omitted = the most allowed)
   allow_domains?: string[];
   block_domains?: string[];
   intent?: Intent; // omitted = general

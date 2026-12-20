@@ -53,7 +53,7 @@ Refresh "Where the project stands" below whenever a session changes the state (s
 | Backend tests | `cd backend && uv run pytest -q` (859 pass + 4 xfail, about 45 s, no network, no cost) |
 | Backend lint + types | `cd backend && uv run ruff check . && uv run mypy src` (both must be clean) |
 | Frontend checks | `cd frontend && npm run typecheck && npm run lint` |
-| Browser E2E + WCAG scan | `cd frontend && PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` (63 pass, about 9 min here) |
+| Browser E2E + WCAG scan | `cd frontend && PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` (65 pass, about 6 min here) |
 | Migrate DB | `cd backend && uv run alembic upgrade head` (**before** first start, or startup fails with `no such table`) |
 | Run API | `cd backend && uv run uvicorn research_team.api.app:create_app --factory --port 8001` |
 | Run UI | `cd frontend && BACKEND_URL=http://127.0.0.1:8001 npm run dev -- --port 3001` |

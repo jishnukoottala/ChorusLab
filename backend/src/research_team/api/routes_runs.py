@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import PlainTextResponse, Response, StreamingResponse
@@ -23,6 +24,7 @@ from research_team.api.schemas import (
     VersionOut,
 )
 from research_team.api.security import Caller, limit_run_creation, require_token, screened
+from research_team.api.user_views import UserRunDetailOut, UserRunListOut, UserRunOut, user_event
 from research_team.container import Container
 from research_team.core.budget import RunLimits
 from research_team.core.domains import DomainPolicy
@@ -34,6 +36,9 @@ from research_team.service import TERMINAL, RunNotFoundError, RunRequest
 
 router = APIRouter(prefix="/api/runs", tags=["runs"])
 KEEPALIVE_SECONDS = 15.0
+# Fields only the admin may set (ADR-011, Q-4). A regular user who sends any of them, even with an allowed value,
+# gets 403: the form never sends them, so a request that does was built by hand.
+ADMIN_ONLY_FIELDS = frozenset({"mode", "llm_provider", "require_plan_approval", "limits"})
 
 
 def container(request: Request) -> Container:
@@ -45,11 +50,13 @@ def tighten[N: (int, float)](requested: N | None, cap: N) -> N:
     return cap if requested is None else min(requested, cap)
 
 
-@router.post("", status_code=status.HTTP_202_ACCEPTED, response_model=RunOut)
+@router.post("", status_code=status.HTTP_202_ACCEPTED, response_model=RunOut | UserRunOut)
 async def create_run(
     body: CreateRunIn, request: Request, caller: Caller = Depends(limit_run_creation),
     c: Container = Depends(container),
-) -> RunOut:
+) -> RunOut | UserRunOut:
+    if not caller.is_admin and (refused_fields := sorted(ADMIN_ONLY_FIELDS & body.model_fields_set)):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, f"Only the admin can set: {', '.join(refused_fields)}")
     s, req = c.settings, body.limits or LimitsIn()
     topic = screened(request, caller.owner, lambda: c.gate.screen_topic(body.topic))  # before any run exists (ADR-006)
     audience = screened(request, caller.owner, lambda: c.gate.screen_audience(body.audience))
@@ -74,17 +81,21 @@ async def create_run(
         allow_domains=tuple(body.allow_domains), block_domains=tuple(body.block_domains),
         intent=body.intent, audience=audience, writer_note=writer_note,
     ))
-    return RunOut.of(run)
+    out = RunOut.of(run)
+    return out if caller.is_admin else UserRunOut.of(out)
 
 
-@router.get("", response_model=RunListOut)
+@router.get("", response_model=RunListOut | UserRunListOut)
 async def list_runs(
     limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
     caller: Caller = Depends(require_token), c: Container = Depends(container),
-) -> RunListOut:
+) -> RunListOut | UserRunListOut:
     rows, total = await c.repository.list(limit, offset, owner=caller.owner, user_id=caller.user_id)
     rows = [await c.service.expire_if_overdue(r) for r in rows]  # lazy expiry (ADR-008): no timer to rely on
-    return RunListOut(items=[RunOut.of(r) for r in rows], total=total, limit=limit, offset=offset)
+    items = [RunOut.of(r) for r in rows]
+    if caller.is_admin:
+        return RunListOut(items=items, total=total, limit=limit, offset=offset)
+    return UserRunListOut(items=[UserRunOut.of(i) for i in items], total=total, limit=limit, offset=offset)
 
 
 async def owned_run(
@@ -98,15 +109,18 @@ async def owned_run(
     return run
 
 
-@router.get("/{run_id}", response_model=RunDetailOut)
-async def get_run(run: RunRecord = Depends(owned_run), c: Container = Depends(container)) -> RunDetailOut:
+@router.get("/{run_id}", response_model=RunDetailOut | UserRunDetailOut)
+async def get_run(
+    run: RunRecord = Depends(owned_run), caller: Caller = Depends(require_token), c: Container = Depends(container)
+) -> RunDetailOut | UserRunDetailOut:
     run = await c.service.expire_if_overdue(run)
     now = c.service.clock()
     review = await c.service.plan_review(run)
     followup = await c.service.followup_state(run)
     versions = [VersionOut.of(v) for v in await c.repository.versions(run.id)]
-    return RunDetailOut.of(run, PlanReviewOut.of(review, run, c.estimator, now) if review else None,
-                           FollowupOut.of(followup, run, c.estimator, now) if followup else None, versions)
+    out = RunDetailOut.of(run, PlanReviewOut.of(review, run, c.estimator, now) if review else None,
+                          FollowupOut.of(followup, run, c.estimator, now) if followup else None, versions)
+    return out if caller.is_admin else UserRunDetailOut.of(out)
 
 
 @router.get("/{run_id}/report.md", response_class=PlainTextResponse)
@@ -213,13 +227,17 @@ async def resume_run(run_id: str, c: Container = Depends(container)) -> dict[str
     return {"status": "accepted"}
 
 
-def _sse(event: PublishedEvent | RunEventRecord) -> str:
+def _sse(event: PublishedEvent | RunEventRecord, admin: bool = True) -> str | None:
+    """One SSE frame, or None when a regular user may not see this event (ADR-011)."""
+    data: dict[str, Any] | None
     if isinstance(event, RunEventRecord):
         data = {"seq": event.seq, "run_id": event.run_id, "type": event.type, "agent": event.agent,
                 "payload": event.payload, "tokens_in": event.tokens_in, "tokens_out": event.tokens_out,
                 "cost_usd": event.cost_usd, "ts": event.created_at.isoformat()}
     else:
         data = event.to_json()
+    if not admin and (data := user_event(data)) is None:
+        return None
     return f"id: {data['seq']}\ndata: {json.dumps(data, default=str)}\n\n"
 
 
@@ -229,9 +247,12 @@ async def stream_events(
     request: Request,
     after: int = Query(0, ge=0),
     last_event_id: str | None = Header(None),
+    caller: Caller = Depends(require_token),
     c: Container = Depends(container),
 ) -> StreamingResponse:
-    """Replay persisted events after the cursor, then stream live ones (gap-free via seq)."""
+    """Replay persisted events after the cursor, then stream live ones (gap-free via seq). A regular user gets the
+    allow-listed progress events only (ADR-011); the cursor still moves past the ones they do not see."""
+    admin = caller.is_admin
     cursor = int(last_event_id) if last_event_id and last_event_id.isdigit() else after
     queue = c.bus.subscribe(run_id)  # subscribe BEFORE replay so nothing falls in between
 
@@ -239,7 +260,8 @@ async def stream_events(
         nonlocal cursor
         try:
             for record in await c.repository.events_after(run_id, cursor):
-                yield _sse(record)
+                if frame := _sse(record, admin):
+                    yield frame
                 cursor = record.seq
             while not await request.is_disconnected():
                 run = await c.repository.get(run_id)
@@ -252,7 +274,8 @@ async def stream_events(
                     yield ": keep-alive\n\n"
                     continue
                 if live.seq > cursor:
-                    yield _sse(live)
+                    if frame := _sse(live, admin):
+                        yield frame
                     cursor = live.seq
         finally:
             c.bus.unsubscribe(run_id, queue)

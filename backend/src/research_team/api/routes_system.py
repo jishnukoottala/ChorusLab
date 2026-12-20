@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request, Response, status
 
 from research_team.api.routes_runs import container
-from research_team.api.security import require_token
+from research_team.api.security import Caller, require_admin, require_token
 from research_team.container import Container
 
 router = APIRouter(tags=["system"])
@@ -46,7 +46,14 @@ async def auth_check() -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/api/system/status", dependencies=[Depends(require_token)])
+@router.get("/api/system/me")
+async def me(caller: Caller = Depends(require_token)) -> dict[str, Any]:
+    """Who the caller is, as the server sees it (ADR-011). The frontend shows or hides admin-only parts from this;
+    the server enforces them anyway."""
+    return {"role": caller.role, "login": caller.login, "user_id": caller.user_id}
+
+
+@router.get("/api/system/status", dependencies=[Depends(require_admin)])
 async def system_status(request: Request, c: Container = Depends(container)) -> dict[str, Any]:
     s = c.settings
     spend = await c.service.spend_status()

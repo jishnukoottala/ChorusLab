@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
@@ -64,6 +65,10 @@ class Settings(BaseSettings):
     # Tokens held only by the Next.js server when it signs people in itself (GitHub sign-in). A request with one of
     # these must name the signed-in person in X-ChorusLab-User, and runs are owned per person, not per token.
     proxy_tokens: Annotated[list[SecretStr], CsvList] = Field(default_factory=list)
+    # The admin (ADR-011): signed-in people with these GitHub ids ("gh:<number>", comma-separated) see the run mode,
+    # cost caps, costs, model names and the full trace, and may call /api/admin/*. Empty = nobody signed in is admin
+    # (fail closed). Callers with a plain API token (eval harness, tests, token sign-in) are always admin.
+    admin_user_ids: Annotated[list[str], CsvList] = Field(default_factory=list)
     rate_limit_requests_per_minute: int = 120
     rate_limit_runs_per_hour: int = 20
     # Failed-authentication throttle (T-17): after this many wrong tokens from one client address within a
@@ -167,11 +172,19 @@ class Settings(BaseSettings):
     langfuse_host: str = "https://cloud.langfuse.com"
 
     @field_validator("api_tokens", "proxy_tokens", "cors_origins", "llm_provider_order", "blocked_domains",
-                     mode="before")
+                     "admin_user_ids", mode="before")
     @classmethod
     def _split_csv(cls, value: object) -> object:
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
+        return value
+
+    @field_validator("admin_user_ids")
+    @classmethod
+    def _valid_admin_ids(cls, value: list[str]) -> list[str]:
+        for entry in value:
+            if not re.fullmatch(r"gh:[0-9]{1,20}", entry):
+                raise ValueError(f"ADMIN_USER_IDS entry {entry!r} must look like gh:12345 (the numeric GitHub id)")
         return value
 
     @field_validator("blocked_domains")

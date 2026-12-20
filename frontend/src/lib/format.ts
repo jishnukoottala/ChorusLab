@@ -1,4 +1,4 @@
-import { TERMINAL_STATUSES, type RunStatus, type TraceEvent, type Verdict } from "./types";
+import { TERMINAL_STATUSES, type PlanEstimate, type RunStatus, type TraceEvent, type Verdict } from "./types";
 
 export const isTerminal = (status: RunStatus): boolean => (TERMINAL_STATUSES as readonly string[]).includes(status);
 
@@ -36,6 +36,35 @@ export const VERDICT_META: Record<Verdict, { label: string; classes: string }> =
 
 /** Cents where that is exact or the amount is $0.10 or more; four places otherwise (so $0.006 is not "$0.01"). */
 export const formatCost = (usd: number): string => `$${usd.toFixed(usd >= 0.1 || Math.round(usd * 100) / 100 === usd ? 2 : 4)}`;
+/** Credits for users (ADR-011): 1 credit = 1 US cent, shown as whole credits where they are whole. */
+export const formatCredits = (credits: number): string => {
+  const shown = Number.isInteger(credits) ? String(credits) : credits.toFixed(1);
+  return `${shown} credit${credits === 1 ? "" : "s"}`;
+};
+
+/** An amount in whichever unit the server sent: USD for the admin, credits for a user. */
+export type Unit = "usd" | "credits";
+export const formatAmount = (value: number, unit: Unit): string => (unit === "usd" ? formatCost(value) : formatCredits(value));
+
+/** A plan estimate as plain numbers and the unit they are in. */
+export function estimateAmounts(e: PlanEstimate) {
+  if ("typical_usd" in e) {
+    return { unit: "usd" as Unit, typical: e.typical_usd, high: e.high_usd, perQuestion: e.per_question_usd, spent: e.spent_usd, cap: e.cap_usd };
+  }
+  return {
+    unit: "credits" as Unit,
+    typical: e.typical_credits,
+    high: e.high_credits,
+    perQuestion: e.per_question_credits,
+    spent: e.spent_credits,
+    cap: e.cap_credits,
+  };
+}
+
+/** A follow-up round's own limit, in whichever unit the server sent. */
+export const followupCap = (f: { cap_usd?: number; cap_credits?: number }): string =>
+  f.cap_credits !== undefined ? formatCredits(f.cap_credits) : formatCost(f.cap_usd ?? 0);
+
 export const formatTokens = (n: number): string => n.toLocaleString("en-US");
 
 export function formatTime(iso: string): string {

@@ -7,6 +7,7 @@ import { parseDomains } from "@/lib/format";
 import { INTENTS, MAX_AUDIENCE_CHARS, MAX_WRITER_NOTE_CHARS } from "@/lib/intents";
 import { automaticLabel, providerLabel } from "@/lib/providers";
 import type { CreateRunInput, Intent, ProviderName, RunMode } from "@/lib/types";
+import { useRole } from "./role-context";
 import { SiteLists } from "./site-lists";
 import { buttonClass, Card, ErrorMessage, fieldClass } from "./ui";
 
@@ -20,6 +21,9 @@ const MODES: { value: RunMode; label: string; help: string }[] = [
 
 export function NewRunForm() {
   const router = useRouter();
+  // Mode, provider and the USD cap are the admin's (ADR-011): a user's run is always multi-agent with plan review,
+  // and the server refuses those fields from a user with 403, so they are neither shown nor sent.
+  const { isAdmin } = useRole();
   const [topic, setTopic] = useState("");
   const [mode, setMode] = useState<RunMode>("multi");
   const [intent, setIntent] = useState<Intent>("general");
@@ -36,6 +40,7 @@ export function NewRunForm() {
   // Offer only providers the server has keys for; restore the last choice if it is still valid.
   // If the status call fails the dropdown simply offers "Automatic".
   useEffect(() => {
+    if (!isAdmin) return; // the status route is admin only
     api
       .systemStatus()
       .then((status) => {
@@ -45,7 +50,7 @@ export function NewRunForm() {
         if (saved && names.includes(saved)) setProvider(saved);
       })
       .catch(() => undefined);
-  }, []);
+  }, [isAdmin]);
 
   function chooseProvider(value: string) {
     const next = value as ProviderName | typeof AUTOMATIC;
@@ -59,12 +64,12 @@ export function NewRunForm() {
     setBusy(true);
     setError(null);
     // Multi-agent runs always pause for plan review (ADR-008); single mode has no plan.
-    const input: CreateRunInput = { topic: topic.trim(), mode, require_plan_approval: mode === "multi" };
+    const input: CreateRunInput = isAdmin ? { topic: topic.trim(), mode, require_plan_approval: mode === "multi" } : { topic: topic.trim() };
     if (intent !== "general") input.intent = intent;
     if (audience.trim()) input.audience = audience.trim();
     if (writerNote.trim()) input.writer_note = writerNote.trim();
-    if (provider !== AUTOMATIC) input.llm_provider = provider;
-    if (maxCost) input.limits = { max_cost_usd: Number(maxCost) };
+    if (isAdmin && provider !== AUTOMATIC) input.llm_provider = provider;
+    if (isAdmin && maxCost) input.limits = { max_cost_usd: Number(maxCost) };
     if (parseDomains(allowSites).length) input.allow_domains = parseDomains(allowSites);
     if (parseDomains(blockSites).length) input.block_domains = parseDomains(blockSites);
     try {
@@ -163,71 +168,79 @@ export function NewRunForm() {
           </p>
         </div>
 
-        <fieldset>
-          <legend className="mb-1 text-sm font-medium">Mode</legend>
-          <div className="space-y-2">
-            {MODES.map((m) => (
-              <label key={m.value} className="flex min-h-6 cursor-pointer items-start gap-2 text-sm">
-                <input type="radio" name="mode" value={m.value} checked={mode === m.value} onChange={() => setMode(m.value)} className="mt-1" />
-                <span>
-                  <span className="font-medium">{m.label}</span>
-                  <span className="block text-fg-muted">{m.help}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        {isAdmin && (
+          <>
+            <fieldset>
+              <legend className="mb-1 text-sm font-medium">Mode</legend>
+              <div className="space-y-2">
+                {MODES.map((m) => (
+                  <label key={m.value} className="flex min-h-6 cursor-pointer items-start gap-2 text-sm">
+                    <input type="radio" name="mode" value={m.value} checked={mode === m.value} onChange={() => setMode(m.value)} className="mt-1" />
+                    <span>
+                      <span className="font-medium">{m.label}</span>
+                      <span className="block text-fg-muted">{m.help}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </>
+        )}
 
-        {mode === "multi" && (
+        {(!isAdmin || mode === "multi") && (
           <p className="text-sm text-fg-muted">
             The run pauses after planning so you can review the plan, edit it or send it back to the planner. Nothing is researched until
             you approve.
           </p>
         )}
 
-        <div>
-          <label htmlFor="llm-provider" className="mb-1 block text-sm font-medium">
-            Model provider
-          </label>
-          <select
-            id="llm-provider"
-            value={provider}
-            onChange={(e) => chooseProvider(e.target.value)}
-            aria-describedby="llm-provider-help"
-            className={`${fieldClass} sm:w-72`}
-          >
-            <option value={AUTOMATIC}>{automaticLabel(available)}</option>
-            {available.map((name) => (
-              <option key={name} value={name}>
-                {providerLabel(name)} only
-              </option>
-            ))}
-          </select>
-          <p id="llm-provider-help" className="mt-1 text-xs text-fg-muted">
-            Picking one provider uses only that provider, with no failover. Handy when another one is slow or
-            unavailable.
-          </p>
-        </div>
+        {isAdmin && (
+          <>
+            <div>
+              <label htmlFor="llm-provider" className="mb-1 block text-sm font-medium">
+                Model provider
+              </label>
+              <select
+                id="llm-provider"
+                value={provider}
+                onChange={(e) => chooseProvider(e.target.value)}
+                aria-describedby="llm-provider-help"
+                className={`${fieldClass} sm:w-72`}
+              >
+                <option value={AUTOMATIC}>{automaticLabel(available)}</option>
+                {available.map((name) => (
+                  <option key={name} value={name}>
+                    {providerLabel(name)} only
+                  </option>
+                ))}
+              </select>
+              <p id="llm-provider-help" className="mt-1 text-xs text-fg-muted">
+                Picking one provider uses only that provider, with no failover. Handy when another one is slow or
+                unavailable.
+              </p>
+            </div>
 
-        <div>
-          <label htmlFor="max-cost" className="mb-1 block text-sm font-medium">
-            Cost cap in USD (optional)
-          </label>
-          <input
-            id="max-cost"
-            type="number"
-            inputMode="decimal"
-            min="0.01"
-            step="0.01"
-            value={maxCost}
-            onChange={(e) => setMaxCost(e.target.value)}
-            aria-describedby="max-cost-help"
-            className={`${fieldClass} sm:w-40`}
-          />
-          <p id="max-cost-help" className="mt-1 text-xs text-fg-muted">
-            You can only lower the server&apos;s limit, never raise it.
-          </p>
-        </div>
+            <div>
+              <label htmlFor="max-cost" className="mb-1 block text-sm font-medium">
+                Cost cap in USD (optional)
+              </label>
+              <input
+                id="max-cost"
+                type="number"
+                inputMode="decimal"
+                min="0.01"
+                step="0.01"
+                value={maxCost}
+                onChange={(e) => setMaxCost(e.target.value)}
+                aria-describedby="max-cost-help"
+                className={`${fieldClass} sm:w-40`}
+              />
+              <p id="max-cost-help" className="mt-1 text-xs text-fg-muted">
+                You can only lower the server&apos;s limit, never raise it.
+              </p>
+            </div>
+          </>
+        )}
 
         <SiteLists allow={allowSites} block={blockSites} onAllow={setAllowSites} onBlock={setBlockSites} />
 

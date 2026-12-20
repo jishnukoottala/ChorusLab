@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { api } from "@/lib/api";
-import { formatCost } from "@/lib/format";
+import { followupCap } from "@/lib/format";
 import type { FollowupInfo, FollowupRequest } from "@/lib/types";
 import { buttonClass, Card, ErrorMessage, eyebrowClass, fieldClass } from "./ui";
 
@@ -84,7 +84,7 @@ export function FollowupForm({ runId, followup, onSent }: { runId: string; follo
           Not what I needed
         </button>
         <p id="followup-help" className="text-xs text-fg-muted">
-          Ask for what is missing. Follow-up {next} of {followup.max_rounds}, with its own limit of {formatCost(followup.cap_usd)}.
+          Ask for what is missing. Follow-up {next} of {followup.max_rounds}, with its own limit of {followupCap(followup)}.
         </p>
       </div>
     );
@@ -117,7 +117,7 @@ export function FollowupForm({ runId, followup, onSent }: { runId: string; follo
   return (
     <Card title="What is missing?" headingId="followup-form-heading">
       <p className={eyebrowClass}>
-        Follow-up {next} of {followup.max_rounds} · Own limit {formatCost(followup.cap_usd)}
+        Follow-up {next} of {followup.max_rounds} · Own limit {followupCap(followup)}
       </p>
       <p className="mt-2 text-sm text-fg-muted">
         Fill in any part. A planner turns it into new research only, and you approve that plan and its estimate before anything is

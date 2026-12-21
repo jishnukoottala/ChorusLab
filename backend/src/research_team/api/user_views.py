@@ -98,6 +98,7 @@ class UserRunOut(BaseModel):
     audience: str | None
     writer_note: str | None
     credits_used: float
+    credit_cap: float  # the most this run may spend, in credits (what the person chose, or lowered to what they had)
     created_at: datetime
     updated_at: datetime
     finished_at: datetime | None
@@ -107,7 +108,9 @@ class UserRunOut(BaseModel):
         return dict(id=r.id, topic=r.topic, allow_domains=r.allow_domains, block_domains=r.block_domains,
                     status=r.status, plan=r.plan, error=_USER_ERRORS.get(r.status) if r.error else None,
                     has_report=r.has_report, intent=r.intent, audience=r.audience, writer_note=r.writer_note,
-                    credits_used=credits(r.usage.cost_usd), created_at=r.created_at, updated_at=r.updated_at,
+                    credits_used=credits(r.usage.cost_usd),
+                    credit_cap=credits(float(r.limits.get("max_cost_usd", 0.0))),
+                    created_at=r.created_at, updated_at=r.updated_at,
                     finished_at=r.finished_at)
 
     @classmethod

@@ -70,10 +70,12 @@ def test_admin_ids_must_be_github_ids() -> None:
 
 async def test_me_reports_the_role_the_server_decided(make_api: ApiFactory) -> None:
     api = await make_api(**ROLES)
-    assert (await api.client.get("/api/system/me")).json() == {"role": "admin", "login": None, "user_id": None}
+    assert (await api.client.get("/api/system/me")).json() == {
+        "role": "admin", "login": None, "user_id": None, "credits": None}
     assert (await _person(api, ADMIN, "owner").get("/api/system/me")).json()["role"] == "admin"
-    assert (await _person(api, USER, "friend").get("/api/system/me")).json() == {
-        "role": "user", "login": "friend", "user_id": USER}
+    me = (await _person(api, USER, "friend").get("/api/system/me")).json()
+    assert {k: me[k] for k in ("role", "login", "user_id")} == {"role": "user", "login": "friend", "user_id": USER}
+    assert me["credits"]["balance"] == 50.0
     forged = _person(api, USER)
     forged.headers["x-choruslab-role"] = "admin"  # nothing the browser sends decides the role
     assert (await forged.get("/api/system/me")).json()["role"] == "user"
@@ -113,7 +115,7 @@ async def test_a_user_sees_their_run_in_credits_without_mode_provider_limits_or_
     paused = await _wait(user, run_id, "awaiting_approval")  # users always get plan review
     _assert_user_safe(paused)
     estimate = paused["review"]["estimate"]
-    assert estimate["cap_credits"] == 50.0 and estimate["typical_credits"] > 0
+    assert estimate["cap_credits"] == 30.0 and estimate["typical_credits"] > 0  # the default credit cap
     assert (await user.post(f"/api/runs/{run_id}/approve", json={"action": "approve"})).status_code == 202
     done = await _wait(user, run_id, "completed", "completed_with_warnings")
     _assert_user_safe(done)
@@ -158,7 +160,7 @@ async def test_a_users_live_trace_holds_progress_only(make_api: ApiFactory) -> N
 
 
 async def test_a_user_is_not_told_usd_amounts_when_a_limit_is_reached(make_api: ApiFactory) -> None:
-    api = await make_api(**ROLES, max_user_daily_cost_usd=0.8)  # room for one default-cap run (0.50)
+    api = await make_api(**ROLES, max_user_daily_cost_usd=0.5)  # room for one run each (user 0.30, admin 0.50)
     user = _person(api, USER)
     assert (await user.post("/api/runs", json=TOPIC)).status_code == 202
     refused = await user.post("/api/runs", json=TOPIC)

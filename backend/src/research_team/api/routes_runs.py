@@ -58,6 +58,12 @@ async def create_run(
     if not caller.is_admin and (refused_fields := sorted(ADMIN_ONLY_FIELDS & body.model_fields_set)):
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"Only the admin can set: {', '.join(refused_fields)}")
     s, req = c.settings, body.limits or LimitsIn()
+    if body.credit_cap is not None and caller.is_admin:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "credit_cap is for regular users; the admin sets limits.max_cost_usd instead")
+    if body.credit_cap is not None and not s.user_min_run_credits <= body.credit_cap <= s.user_max_run_credits:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            f"Choose between {s.user_min_run_credits} and {s.user_max_run_credits} credits for a run.")
     topic = screened(request, caller.owner, lambda: c.gate.screen_topic(body.topic))  # before any run exists (ADR-006)
     audience = screened(request, caller.owner, lambda: c.gate.screen_audience(body.audience))
     writer_note = screened(request, caller.owner, lambda: c.gate.screen_writer_note(body.writer_note))
@@ -80,6 +86,7 @@ async def create_run(
         limits=limits, owner=caller.owner, user_id=caller.user_id, login=caller.login, llm_provider=body.llm_provider,
         allow_domains=tuple(body.allow_domains), block_domains=tuple(body.block_domains),
         intent=body.intent, audience=audience, writer_note=writer_note,
+        credit_cap=None if caller.is_admin else (body.credit_cap or 0),  # a regular user's run is paid in credits
     ))
     out = RunOut.of(run)
     return out if caller.is_admin else UserRunOut.of(out)

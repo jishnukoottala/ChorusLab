@@ -165,6 +165,11 @@ class Settings(BaseSettings):
     # Optional per-person 24-hour ceiling (same accounting as the aggregate ones). Unset = no per-person limit.
     max_user_daily_cost_usd: float | None = Field(default=None, gt=0)
     researcher_concurrency: int = 4
+    # Credits for regular users (ADR-011): 1 credit = 1 US cent. Welcome grant on first visit, and the range of the
+    # per-run credit cap a person picks (never above what they have available).
+    welcome_credits: int = Field(default=50, ge=0)
+    user_min_run_credits: int = Field(default=10, ge=1)
+    user_max_run_credits: int = Field(default=30, ge=1)
 
     # --- Observability (NFR-09) ---
     langfuse_public_key: SecretStr | None = None

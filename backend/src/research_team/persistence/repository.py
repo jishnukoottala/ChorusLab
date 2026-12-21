@@ -14,9 +14,20 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from sqlalchemy.pool import ConnectionPoolEntry
 
 from research_team.core.context import TraceEvent
-from research_team.persistence.models import ReportVersionRecord, RunEventRecord, RunRecord, UserRecord
+from research_team.persistence.models import (
+    CreditLedgerRecord,
+    ReportVersionRecord,
+    RunEventRecord,
+    RunRecord,
+    UserRecord,
+)
 
 ACTIVE_STATUSES = ("pending", "running")
+MICRO = 1_000_000  # micro-USD per USD
+
+
+def to_micro(usd: float) -> int:
+    return round(usd * MICRO)
 
 
 def _mine(owner: str | None, user_id: str | None) -> list[ColumnElement[bool]]:
@@ -208,3 +219,86 @@ class RunRepository:
                 .values(status="interrupted", updated_at=datetime.now(UTC))
             )
             return int(getattr(result, "rowcount", 0) or 0)
+
+    # --- credits (ADR-011) -------------------------------------------------------------------
+
+    async def add_credit(self, user_id: str, kind: str, amount_micro: int, key: str, *, run_id: str | None = None,
+                         actor: str | None = None, note: str | None = None) -> bool:
+        """Write one ledger entry. False if an entry with this idempotency key already exists (nothing is written)."""
+        try:
+            async with self._sessions.begin() as session:
+                session.add(CreditLedgerRecord(user_id=user_id, kind=kind, amount_micro=amount_micro, run_id=run_id,
+                                               actor=actor, note=note, idempotency_key=key))
+            return True
+        except IntegrityError:
+            return False
+
+    async def credit_balance(self, user_id: str) -> int:
+        async with self._sessions() as session:
+            value = await session.scalar(select(func.coalesce(func.sum(CreditLedgerRecord.amount_micro), 0))
+                                         .where(CreditLedgerRecord.user_id == user_id))
+            return int(value or 0)
+
+    async def credits_reserved(self, user_id: str) -> int:
+        """What a person's runs in flight may still spend: each paid run's cap minus what was already debited for it."""
+        async with self._sessions() as session:
+            rows = await session.execute(select(RunRecord.limits, RunRecord.credits_settled_micro).where(
+                RunRecord.user_id == user_id, RunRecord.status.in_(ACTIVE_STATUSES),
+                RunRecord.credits_settled_micro.is_not(None)))
+            return sum(max(0, to_micro(float(limits.get("max_cost_usd", 0.0))) - int(settled))
+                       for limits, settled in rows.all())
+
+    async def find_user(self, who: str) -> UserRecord | None:
+        """A person by id (`gh:<id>`) or by GitHub login (case-insensitive)."""
+        async with self._sessions() as session:
+            if who.startswith("gh:"):
+                return await session.get(UserRecord, who)
+            return await session.scalar(select(UserRecord).where(func.lower(UserRecord.login) == who.lower()))
+
+    async def list_users(self) -> Sequence[UserRecord]:
+        async with self._sessions() as session:
+            return (await session.scalars(select(UserRecord).order_by(UserRecord.created_at))).all()
+
+    async def credit_entries(self, user_id: str, limit: int = 50) -> Sequence[CreditLedgerRecord]:
+        async with self._sessions() as session:
+            rows = await session.scalars(select(CreditLedgerRecord).where(CreditLedgerRecord.user_id == user_id)
+                                         .order_by(CreditLedgerRecord.id.desc()).limit(limit))
+            return rows.all()
+
+    async def settle_run_credits(self, run_id: str, refund: bool) -> None:
+        """Debit a paid run for what it spent since the last settle, in one transaction with moving its marker.
+
+        The balance never goes below zero: an overshoot past it is written off (the house absorbs it). With `refund`
+        (a failed run, our fault), everything debited for the run is handed back. Idempotent per amount.
+        """
+        try:
+            await self._settle(run_id, refund)
+        except IntegrityError:  # a concurrent settle of the same amount already wrote it
+            return
+
+    async def _settle(self, run_id: str, refund: bool) -> None:
+        async with self._sessions.begin() as session:
+            run = await session.get(RunRecord, run_id, with_for_update=True)
+            if run is None or run.user_id is None or run.credits_settled_micro is None:
+                return
+            spent, settled = to_micro(run.cost_usd), int(run.credits_settled_micro)
+            delta = spent - settled
+            if delta > 0:
+                balance = int(await session.scalar(
+                    select(func.coalesce(func.sum(CreditLedgerRecord.amount_micro), 0))
+                    .where(CreditLedgerRecord.user_id == run.user_id)) or 0)
+                session.add(CreditLedgerRecord(user_id=run.user_id, kind="run_debit", amount_micro=-delta,
+                                               run_id=run_id, idempotency_key=f"debit:{run_id}:{spent}"))
+                if (short := delta - max(0, balance)) > 0:
+                    session.add(CreditLedgerRecord(user_id=run.user_id, kind="write_off",
+                                                   amount_micro=min(short, delta), run_id=run_id,
+                                                   idempotency_key=f"writeoff:{run_id}:{spent}"))
+                run.credits_settled_micro = spent
+            if refund:
+                debited = -int(await session.scalar(
+                    select(func.coalesce(func.sum(CreditLedgerRecord.amount_micro), 0)).where(
+                        CreditLedgerRecord.run_id == run_id,
+                        CreditLedgerRecord.kind.in_(("run_debit", "write_off", "refund")))) or 0)
+                if debited > 0:
+                    session.add(CreditLedgerRecord(user_id=run.user_id, kind="refund", amount_micro=debited,
+                                                   run_id=run_id, idempotency_key=f"refund:{run_id}:{spent}"))

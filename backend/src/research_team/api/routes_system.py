@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from research_team.api.routes_runs import container
 from research_team.api.security import Caller, require_admin, require_token
 from research_team.container import Container
+from research_team.credits import credits
 
 router = APIRouter(tags=["system"])
 
@@ -47,10 +48,21 @@ async def auth_check() -> Response:
 
 
 @router.get("/api/system/me")
-async def me(caller: Caller = Depends(require_token)) -> dict[str, Any]:
+async def me(caller: Caller = Depends(require_token), c: Container = Depends(container)) -> dict[str, Any]:
     """Who the caller is, as the server sees it (ADR-011). The frontend shows or hides admin-only parts from this;
-    the server enforces them anyway."""
-    return {"role": caller.role, "login": caller.login, "user_id": caller.user_id}
+    the server enforces them anyway. A regular user also gets their credits (the first call grants the welcome ones);
+    the admin is never charged, so gets none."""
+    me: dict[str, Any] = {"role": caller.role, "login": caller.login, "user_id": caller.user_id, "credits": None}
+    if not caller.is_admin and caller.user_id is not None:
+        account = await c.credits.account(caller.user_id, caller.login)
+        s, est = c.settings, c.estimator.estimate(3)  # a typical plan has three questions
+        me["credits"] = {
+            "balance": credits(account.balance_micro), "reserved": credits(account.reserved_micro),
+            "available": credits(account.available_micro),
+            "min_run": s.user_min_run_credits, "max_run": s.user_max_run_credits,
+            "typical_run": [round(est.typical_usd * 100), round(est.high_usd * 100)],
+        }
+    return me
 
 
 @router.get("/api/system/status", dependencies=[Depends(require_admin)])

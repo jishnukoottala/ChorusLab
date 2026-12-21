@@ -32,7 +32,7 @@ Do NOT scan the repo or read whole docs to orient. Development spans many sessio
 | Plan review, approval, re-plan, expiry (T-69 to T-76) | `docs/plans/plan-review.md`, ADR-008 |
 | Report check, intent, exports, "not what I needed" follow-ups (T-77 to T-94; follow-ups T-77 to T-81, report check T-82 to T-86 and intent/exports T-89 to T-92 built; T-87 waits on owner labels, T-93 PowerPoint deferred) | `docs/plans/report-trust-and-intent.md`, ADR-009 |
 | Search control, Tavily, domain lists, content policy, prompt-injection gate (T-60 to T-68) | `docs/plans/search-control-and-input-hardening.md`, `config/content_policy.yaml`, ADR-006, ADR-007 |
-| Roles (admin, user), credits, invites, friendly run form, progress screen (T-109 to T-127; phase 0 trace tagging and phase 1 roles built, credits onward planned) | `docs/plans/roles-credits-and-run-progress.md`, ADR-011 |
+| Roles (admin, user), credits, invites, friendly run form, progress screen (T-109 to T-127; phase 0 trace tagging, phase 1 roles and phase 2 credits built; admit, admin page and progress screen planned) | `docs/plans/roles-credits-and-run-progress.md`, ADR-011 |
 | Run story (readable trace), admin dashboard, KPIs (T-128 to T-141, draft awaiting owner answers) | `docs/plans/run-story-and-admin-dashboard.md`, ADR-012 (proposed) |
 | Backup search provider, search failover (T-95 to T-103, proposed) | `docs/plans/search-failover.md`, ADR-010 |
 
@@ -50,10 +50,10 @@ Refresh "Where the project stands" below whenever a session changes the state (s
 
 | Task | Command |
 |---|---|
-| Backend tests | `cd backend && uv run pytest -q` (848 pass + 4 xfail, about 45 s, no network, no cost) |
+| Backend tests | `cd backend && uv run pytest -q` (859 pass + 4 xfail, about 45 s, no network, no cost) |
 | Backend lint + types | `cd backend && uv run ruff check . && uv run mypy src` (both must be clean) |
 | Frontend checks | `cd frontend && npm run typecheck && npm run lint` |
-| Browser E2E + WCAG scan | `cd frontend && PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` (63 pass, about 9 min here) |
+| Browser E2E + WCAG scan | `cd frontend && PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` (65 pass, about 6 min here) |
 | Migrate DB | `cd backend && uv run alembic upgrade head` (**before** first start, or startup fails with `no such table`) |
 | Run API | `cd backend && uv run uvicorn research_team.api.app:create_app --factory --port 8001` |
 | Run UI | `cd frontend && BACKEND_URL=http://127.0.0.1:8001 npm run dev -- --port 3001` |
@@ -134,7 +134,7 @@ docs/           see "Read in this order"
   `lsof -nP -iTCP:8000,8001 -sTCP:LISTEN`, then `curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:<port>/api/auth/check`
   (204 = token fine, 401 = token wrong), then the same token POSTed to `http://localhost:3000/api/session`.
   Wrong-token spam from one address is throttled (HTTP 429), so stop retrying and wait a minute.
-- Run `alembic upgrade head` before the API starts. Any new column needs a migration (the latest is `ce040e722414`: `runs.writer_note`; before it `f4a9c2d71e38`: `report_versions` plus `runs.intent`/`audience`; before it `e2b6f0c9a417`, JSONB for the domain lists on Postgres).
+- Run `alembic upgrade head` before the API starts. Any new column needs a migration (the latest is `a6c3e9d1f2b7`: `credit_ledger` plus `runs.credits_settled_micro`; before it `ce040e722414`: `runs.writer_note`; before it `f4a9c2d71e38`: `report_versions` plus `runs.intent`/`audience`; before it `e2b6f0c9a417`, JSONB for the domain lists on Postgres).
 - The critic has its own provider order, `CRITIC_ROUTE` (`provider[:model],...`, default `anthropic,gemini:gemini-4-hydrogen`, chosen by the 2026-12-10 eval); a pinned run ignores it.
   `claude-sonnet-4-5` was retired 2026-11-30: strong tier is `claude-sonnet-5` (`claude-sonnet-5-5` rejects the adapter's forced tool_choice).
   On 2026-12-09 the Gemini key hit its quota after about 7 eval topics: Gemini-first critic mostly ran on Anthropic.

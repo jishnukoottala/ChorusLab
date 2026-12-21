@@ -27,6 +27,7 @@ from research_team.core.domains import DomainPolicy
 from research_team.core.errors import BudgetExceededError, ResearchTeamError, RunCancelledError
 from research_team.core.scope import StepScope, step_scope
 from research_team.core.spend import DAILY_WINDOW, MONTHLY_WINDOW, SpendCeilings, SpendStatus, SpendWindow
+from research_team.credits import CreditService
 from research_team.events import BusEmitter, RunEventBus
 from research_team.graph.builder import code_check
 from research_team.llm.base import AllProvidersFailedError
@@ -81,6 +82,9 @@ class RunRequest:
     intent: str = "general"  # ADR-009 part C: fixed for the run's life
     audience: str | None = None  # screened by the input gate
     writer_note: str | None = None  # the person's note to the report writer, screened by the input gate
+    # Credits (ADR-011): a regular user's run is paid in credits; None = not paid (admins, API tokens). The value is
+    # the cap the person chose, 0 meaning "the most I may choose".
+    credit_cap: int | None = None
 
 @dataclass(frozen=True)
 class FollowupPolicy:
@@ -143,6 +147,7 @@ class RunService:
         blocked_domains: tuple[str, ...] = (),
         plan_approval_ttl: timedelta = timedelta(hours=24),
         followup: FollowupPolicy = FollowupPolicy(),
+        credits: CreditService | None = None,
     ) -> None:
         self._repo = repository
         self._bus = bus
@@ -157,6 +162,7 @@ class RunService:
         self._active: dict[str, _RunHandle] = {}
         self._plan_approval_ttl = plan_approval_ttl
         self._followup = followup
+        self._credits = credits
         self.clock: Callable[[], datetime] = lambda: datetime.now(UTC)  # a test seam for plan expiry
 
     @property
@@ -175,6 +181,11 @@ class RunService:
             self._ensure_capacity()
             await self._ensure_within_spend_ceilings(request.limits.max_cost_usd)
             await self._ensure_within_user_ceiling(request.owner, request.user_id, request.limits.max_cost_usd)
+            limits, settled = request.limits, None
+            if request.credit_cap is not None and request.user_id is not None and self._credits is not None:
+                # Ceilings (429) first, then credits (402): nobody asks for credits while the service is paused.
+                cap = await self._credits.cap_for_new_run(request.user_id, request.login, request.credit_cap or None)
+                limits, settled = replace(limits, max_cost_usd=min(limits.max_cost_usd, cap / 100)), 0
             if request.user_id is not None:
                 await self._repo.touch_user(request.user_id, request.login)
             run = RunRecord(
@@ -182,13 +193,14 @@ class RunService:
                 llm_provider=request.llm_provider,
                 allow_domains=list(request.allow_domains), block_domains=list(request.block_domains),
                 owner=request.owner, user_id=request.user_id, require_plan_approval=request.require_plan_approval,
-                limits=asdict(request.limits), steps=0, tokens_in=0, tokens_out=0, cost_usd=0.0,
+                limits=asdict(limits), steps=0, tokens_in=0, tokens_out=0, cost_usd=0.0,
                 intent=request.intent, audience=request.audience, writer_note=request.writer_note,
+                credits_settled_micro=settled,
             )
             await self._repo.create(run)
             self._spawn(run.id, {"topic": request.topic, "intent": request.intent, "audience": request.audience,
                                  "writer_note": request.writer_note,
-                                 "max_revisions": request.limits.max_revisions,
+                                 "max_revisions": limits.max_revisions,
                                  "plan_max_rounds": self._agent_config.plan_max_rounds})
         return run
 
@@ -223,8 +235,11 @@ class RunService:
                 remaining = max(0.0, float(run.limits.get("max_cost_usd", 0.0)) - run.cost_usd)
                 await self._ensure_within_spend_ceilings(remaining)
                 await self._ensure_within_user_ceiling(run.owner, run.user_id, remaining)
+                fields = await self._credit_limits(run, remaining)  # reserve on approve (ADR-011)
+            else:
+                fields = {}
             self._ensure_capacity()
-            if not await self._repo.update_if_status(run_id, AWAITING, status="running", error=None):
+            if not await self._repo.update_if_status(run_id, AWAITING, status="running", error=None, **fields):
                 raise RunConflictError("run is no longer awaiting approval")
             self._spawn(run_id, Command(resume=decision.model_dump()))
 
@@ -271,8 +286,12 @@ class RunService:
         run = await self._require(run_id)
         if run.mode != "multi" or run.status not in RESUMABLE or run_id in self._active:
             raise RunConflictError(f"run ({run.mode}, {run.status}) cannot be resumed")
-        self._ensure_capacity()
-        self._spawn(run_id, None)  # None = continue from the last LangGraph checkpoint
+        async with self._start_lock:
+            remaining = max(0.0, float(run.limits.get("max_cost_usd", 0.0)) - run.cost_usd)
+            if fields := await self._credit_limits(run, remaining):
+                await self._repo.update(run_id, **fields)
+            self._ensure_capacity()
+            self._spawn(run_id, None)  # None = continue from the last LangGraph checkpoint
 
     async def cancel(self, run_id: str) -> None:
         run = await self._require(run_id)
@@ -313,6 +332,8 @@ class RunService:
             cap = self._followup.max_cost_usd
             await self._ensure_within_spend_ceilings(cap)
             await self._ensure_within_user_ceiling(run.owner, run.user_id, cap)
+            if self._credits is not None:
+                cap = await self._credits.followup_allowance(run, cap)
             self._ensure_capacity()
             limits = RunLimits(**run.limits)
             round_limits = RunLimits(
@@ -337,12 +358,14 @@ class RunService:
             run = await self.expire_if_overdue(await self._require(run_id))
             if run.status != AWAITING or run_id in self._active or not await self.awaiting_followup(run):
                 raise RunConflictError(f"run is {run.status}, not awaiting an answer to a follow-up plan")
+            fields: dict[str, Any] = {}
             if decision.action == "approve":
                 remaining = max(0.0, float(run.limits.get("max_cost_usd", 0.0)) - run.cost_usd)
                 await self._ensure_within_spend_ceilings(remaining)
                 await self._ensure_within_user_ceiling(run.owner, run.user_id, remaining)
+                fields = await self._credit_limits(run, remaining)
             self._ensure_capacity()
-            if not await self._repo.update_if_status(run_id, AWAITING, status="running", error=None):
+            if not await self._repo.update_if_status(run_id, AWAITING, status="running", error=None, **fields):
                 raise RunConflictError("run is no longer awaiting approval")
             self._spawn(run_id, Command(resume=decision.model_dump()))
 
@@ -398,6 +421,9 @@ class RunService:
         await asyncio.gather(*tasks, return_exceptions=True)
 
     # --- execution ---------------------------------------------------------------------
+
+    async def _credit_limits(self, run: RunRecord, remaining_usd: float) -> dict[str, Any]:
+        return await self._credits.limits_to_go_on(run, remaining_usd) if self._credits is not None else {}
 
     def _ensure_capacity(self) -> None:
         if len(self._active) >= self._max_concurrent:
@@ -497,6 +523,8 @@ class RunService:
             run_id, status=status, steps=spent.steps, tokens_in=spent.tokens_in, tokens_out=spent.tokens_out,
             cost_usd=round(spent.cost_usd, 6), finished_at=datetime.now(UTC) if terminal else None, **fields,
         )
+        if self._credits is not None:
+            await self._credits.settle(run_id, status)  # every pause and end: debit what was spent since the last one
         await ctx.emit(TraceEvent(type="run_finished" if terminal else "run_paused", agent="system", payload={
             "status": status, "cost_usd": round(spent.cost_usd, 6), "tokens": spent.tokens,
             "steps": spent.steps, "error": fields.get("error")}))

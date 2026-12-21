@@ -3,10 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
-import { parseDomains } from "@/lib/format";
+import { formatCredits, parseDomains } from "@/lib/format";
 import { INTENTS, MAX_AUDIENCE_CHARS, MAX_WRITER_NOTE_CHARS } from "@/lib/intents";
 import { automaticLabel, providerLabel } from "@/lib/providers";
 import type { CreateRunInput, Intent, ProviderName, RunMode } from "@/lib/types";
+import { CreditCap, creditCapError, creditCapRange } from "./credit-cap";
 import { useRole } from "./role-context";
 import { SiteLists } from "./site-lists";
 import { buttonClass, Card, ErrorMessage, fieldClass } from "./ui";
@@ -23,7 +24,14 @@ export function NewRunForm() {
   const router = useRouter();
   // Mode, provider and the USD cap are the admin's (ADR-011): a user's run is always multi-agent with plan review,
   // and the server refuses those fields from a user with 403, so they are neither shown nor sent.
-  const { isAdmin } = useRole();
+  const { isAdmin, credits, refresh: refreshCredits } = useRole();
+  // A regular user's run is paid in credits: they choose the most it may spend (ADR-011). Empty = not touched yet,
+  // which shows the most they may choose.
+  const [creditCap, setCreditCap] = useState("");
+  const capRange = credits ? creditCapRange(credits) : null;
+  const capValue = creditCap || (capRange ? String(capRange.max) : "");
+  const outOfCredits = !isAdmin && credits !== null && capRange !== null && capRange.max < capRange.min;
+  const capError = !isAdmin && credits && !outOfCredits ? creditCapError(capValue, credits) : null;
   const [topic, setTopic] = useState("");
   const [mode, setMode] = useState<RunMode>("multi");
   const [intent, setIntent] = useState<Intent>("general");
@@ -70,10 +78,12 @@ export function NewRunForm() {
     if (writerNote.trim()) input.writer_note = writerNote.trim();
     if (isAdmin && provider !== AUTOMATIC) input.llm_provider = provider;
     if (isAdmin && maxCost) input.limits = { max_cost_usd: Number(maxCost) };
+    if (!isAdmin && credits) input.credit_cap = Number(capValue);
     if (parseDomains(allowSites).length) input.allow_domains = parseDomains(allowSites);
     if (parseDomains(blockSites).length) input.block_domains = parseDomains(blockSites);
     try {
       const run = await api.createRun(input);
+      void refreshCredits();
       router.push(`/runs/${run.id}`);
     } catch (e) {
       setError((e as Error).message);
@@ -242,12 +252,20 @@ export function NewRunForm() {
           </>
         )}
 
+        {!isAdmin && credits && !outOfCredits && <CreditCap credits={credits} value={capValue} onChange={setCreditCap} />}
+
         <SiteLists allow={allowSites} block={blockSites} onAllow={setAllowSites} onBlock={setBlockSites} />
 
         {error && <ErrorMessage>{error}</ErrorMessage>}
-        <button type="submit" disabled={busy || topic.trim().length < 3} className={buttonClass()}>
-          {busy ? "Starting…" : "Start research"}
-        </button>
+        {outOfCredits ? (
+          <p role="status" className="text-sm">
+            You are out of credits ({formatCredits(credits.available)} available). Ask the admin to add more.
+          </p>
+        ) : (
+          <button type="submit" disabled={busy || topic.trim().length < 3 || capError !== null} className={buttonClass()}>
+            {busy ? "Starting…" : "Start research"}
+          </button>
+        )}
       </form>
     </Card>
   );

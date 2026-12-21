@@ -52,6 +52,9 @@ class CreateRunIn(BaseModel):
     audience: str | None = Field(default=None, max_length=4 * MAX_AUDIENCE_CHARS)
     # The person's wishes for the report (sections, order, what to include), given to the planner and the writer.
     writer_note: str | None = Field(default=None, max_length=4 * MAX_WRITER_NOTE_CHARS)
+    # Credits (ADR-011): the most a regular user lets this run spend, in credits (1 credit = 1 US cent). Users only;
+    # omitted = the most they may choose. The allowed range is a server setting (USER_MIN/MAX_RUN_CREDITS).
+    credit_cap: int | None = Field(default=None, ge=1, le=10_000)
 
     @field_validator("topic")
     @classmethod
